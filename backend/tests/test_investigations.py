@@ -41,6 +41,14 @@ def client():
     engine.dispose()
 
 
+@pytest.fixture(autouse=True)
+def stub_source_search(monkeypatch):
+    monkeypatch.setattr(
+        "incidentops_api.services.investigation_service.search_source_code",
+        lambda query, max_results=10: [],
+    )
+
+
 def create_incident(client):
     response = client.post(
         "/api/v1/incidents",
@@ -57,9 +65,7 @@ def create_incident(client):
 
 
 def create_investigation(client, incident_id):
-    response = client.post(
-        f"/api/v1/incidents/{incident_id}/investigations"
-    )
+    response = client.post(f"/api/v1/incidents/{incident_id}/investigations")
 
     assert response.status_code == 201
     return response.json()["id"]
@@ -69,9 +75,7 @@ def test_investigation_with_no_events_reports_missing_telemetry(client):
     incident_id = create_incident(client)
     investigation_id = create_investigation(client, incident_id)
 
-    response = client.post(
-        f"/api/v1/investigations/{investigation_id}/run"
-    )
+    response = client.post(f"/api/v1/investigations/{investigation_id}/run")
 
     assert response.status_code == 200
 
@@ -79,10 +83,7 @@ def test_investigation_with_no_events_reports_missing_telemetry(client):
     assert data["status"] == "completed"
     assert data["incident_id"] == incident_id
 
-    assert any(
-        finding["type"] == "missing_telemetry"
-        for finding in data["findings"]
-    )
+    assert any(finding["type"] == "missing_telemetry" for finding in data["findings"])
 
 
 def test_investigation_includes_http_500_evidence(client):
@@ -130,9 +131,7 @@ def test_investigation_includes_http_500_evidence(client):
     incident_id = matching_incidents[0]["id"]
     investigation_id = create_investigation(client, incident_id)
 
-    response = client.post(
-        f"/api/v1/investigations/{investigation_id}/run"
-    )
+    response = client.post(f"/api/v1/investigations/{investigation_id}/run")
 
     assert response.status_code == 200
 
@@ -140,9 +139,7 @@ def test_investigation_includes_http_500_evidence(client):
     assert data["status"] == "completed"
 
     http_finding = next(
-        finding
-        for finding in data["findings"]
-        if finding["type"] == "http_5xx"
+        finding for finding in data["findings"] if finding["type"] == "http_5xx"
     )
 
     assert len(http_finding["evidence_event_ids"]) == 2
@@ -163,13 +160,48 @@ def test_completed_investigation_cannot_run_again(client):
     incident_id = create_incident(client)
     investigation_id = create_investigation(client, incident_id)
 
-    first_response = client.post(
-        f"/api/v1/investigations/{investigation_id}/run"
-    )
+    first_response = client.post(f"/api/v1/investigations/{investigation_id}/run")
     assert first_response.status_code == 200
 
-    second_response = client.post(
-        f"/api/v1/investigations/{investigation_id}/run"
-    )
+    second_response = client.post(f"/api/v1/investigations/{investigation_id}/run")
 
     assert second_response.status_code == 409
+
+
+def test_investigation_includes_source_code_evidence(
+    client,
+    monkeypatch,
+):
+    source_match = {
+        "file": "src/app.py",
+        "line": 42,
+        "snippet": "raise RuntimeError('database unavailable')",
+    }
+
+    def fake_source_search(query, max_results=10):
+        if query == "Investigation test incident":
+            return [source_match]
+        return []
+
+    monkeypatch.setattr(
+        "incidentops_api.services.investigation_service.search_source_code",
+        fake_source_search,
+    )
+
+    incident_id = create_incident(client)
+    investigation_id = create_investigation(client, incident_id)
+
+    response = client.post(f"/api/v1/investigations/{investigation_id}/run")
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    source_finding = next(
+        finding
+        for finding in data["findings"]
+        if finding["type"] == "source_code_evidence"
+    )
+
+    assert source_finding["evidence"] == [source_match]
+    assert data["root_cause"] is None

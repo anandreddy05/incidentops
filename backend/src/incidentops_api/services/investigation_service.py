@@ -2,6 +2,7 @@ import uuid
 from datetime import UTC, datetime
 
 from incidentops_api.models import Incident, Investigation, TelemetryEvent
+from incidentops_api.services.evidence_service import search_source_code
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -98,7 +99,56 @@ def run_investigation(
                     "evidence": [serialize_event(event) for event in matching_events],
                 }
             )
+    # Search source code for evidence related to the incident.
+    search_queries = [incident.title]
 
+    for event in events:
+        if event.message:
+            search_queries.append(event.message)
+
+        attributes = event.attributes or {}
+        route = attributes.get("route") or attributes.get("path")
+
+        if route:
+            search_queries.append(str(route))
+
+    source_matches = []
+    seen_matches = set()
+
+    for query in search_queries:
+        matches = search_source_code(query, max_results=5)
+
+        for match in matches:
+            match_key = (
+                match["file"],
+                match["line"],
+                match["snippet"],
+            )
+
+            if match_key in seen_matches:
+                continue
+
+            seen_matches.add(match_key)
+            source_matches.append(match)
+
+            if len(source_matches) >= 20:
+                break
+
+        if len(source_matches) >= 20:
+            break
+
+    if source_matches:
+        findings.append(
+            {
+                "type": "source_code_evidence",
+                "description": (
+                    f"Found {len(source_matches)} matching source-code "
+                    "line(s) in the configured repository."
+                ),
+                "evidence_event_ids": [],
+                "evidence": source_matches,
+            }
+        )
     investigation.findings = findings
     investigation.summary = (
         f"Rule-based analysis reviewed {len(events)} telemetry "
