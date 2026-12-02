@@ -1,4 +1,5 @@
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -11,6 +12,9 @@ class Settings(BaseSettings):
     database_url: str = (
         "postgresql+psycopg://incidentops:change_me@localhost:5435/incidentops"
     )
+
+    # Optional repository used for read-only evidence collection.
+    evidence_repo_path: Path | None = None
 
     model_config = SettingsConfigDict(
         env_file="../.env",
