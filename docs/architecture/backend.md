@@ -75,7 +75,7 @@ sequenceDiagram
 
 ## Configuration
 
-`core/config.py` `Settings` reads the **repository-root** `.env` (path computed from the file location, so it works from any CWD). Fields: `app_name`, `environment`, `log_level`, `database_url`, `neo4j_uri`, `neo4j_username`, `neo4j_password` (SecretStr), `evidence_repo_path`, `llm_provider` (`sarvam`|`openai`), `llm_model`, `sarvam_api_key`, `openai_api_key`. Extra variables are ignored. `get_settings()` is `lru_cache`d — tests override behaviour by monkeypatching module-level `get_settings` references.
+`core/config.py` `Settings` reads the **repository-root** `.env` (path computed from the file location, so it works from any CWD). Fields: `app_name`, `environment`, `log_level`, `database_url`, `neo4j_uri`, `neo4j_username`, `neo4j_password` (SecretStr), `evidence_repo_path`, `llm_provider` (`sarvam`|`openai`), `llm_model`, `sarvam_api_key`, `openai_api_key`, `llm_input_cost_per_1k`, `llm_output_cost_per_1k` (USD, default 0). Extra variables are ignored. `get_settings()` is `lru_cache`d — tests override behaviour by monkeypatching module-level `get_settings` references.
 
 Settings are read at import time in `main.py` and `db/session.py` (engine is created on import).
 
@@ -109,7 +109,7 @@ Decided 2026-12-11 for [plan.md](../../plan.md). 📋 Not implemented.
 
 | Variable | Step | Purpose |
 |---|---|---|
-| `LLM_INPUT_COST_PER_1K`, `LLM_OUTPUT_COST_PER_1K` | 1 | Cost calculation |
+| `LLM_INPUT_COST_PER_1K`, `LLM_OUTPUT_COST_PER_1K` | 1 ✅ | Cost calculation (`core/llm.py` `compute_cost`) |
 | `INVESTIGATION_TOKEN_BUDGET` | 8 | Token cap per investigation |
 | `PROMETHEUS_URL` | 9 | Lab Prometheus (default `http://localhost:9090`) |
 | `REMEDIATION_MIN_CONFIDENCE` | 9 | Confidence gate (default 0.7) |

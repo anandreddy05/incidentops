@@ -71,16 +71,18 @@ Milestone A alone is a complete resume project. Do not start B until A is demoab
 
 **Verified 2026-12-11:** 101 passed in ~5 s with Neo4j and Postgres pointed at closed ports (tests stub Neo4j as unavailable, so Docker is never needed); ruff check and format clean; `uvicorn` started against an unreachable Neo4j and `/health` returned `degraded` (200). The three empty resolver tests exposed missing lexical-scope resolution, which was implemented.
 
-### Step 1: LLM provider check ⬜
+### Step 1: LLM provider check ✅
 
 **Goal:** remove the biggest unknown before building agents on top of it.
 
-- [ ] Verify with a live call that the Sarvam model supports `bind_tools` (tool calling), structured output, and returns token usage (`usage_metadata`).
-- [ ] If any of these fail, decide the fallback (another provider behind `core/llm.py`) and record the decision in [agentic-workflows.md](docs/architecture/agentic-workflows.md).
-- [ ] Add LLM settings for token prices (`LLM_INPUT_COST_PER_1K`, `LLM_OUTPUT_COST_PER_1K`) so cost can be computed.
-- [ ] Turn `tests/test_llm.py` into a pytest test marked `live` (skipped by default).
+- [x] Verify with a live call that the Sarvam model supports `bind_tools` (tool calling), structured output, and returns token usage (`usage_metadata`).
+- [x] If any of these fail, decide the fallback (another provider behind `core/llm.py`) and record the decision in [agentic-workflows.md](docs/architecture/agentic-workflows.md).
+- [x] Add LLM settings for token prices (`LLM_INPUT_COST_PER_1K`, `LLM_OUTPUT_COST_PER_1K`) so cost can be computed.
+- [x] Turn `tests/test_llm.py` into a pytest test marked `live` (skipped by default).
 
 **Done when:** a recorded live run shows a tool call and a structured response with token counts.
+
+**Verified 2026-12-11:** `uv run pytest tests/test_llm.py --live -v -s` against `sarvam-105b`: tool call returned with correct args (129 in / 180 out tokens), tool-result round trip answered (200 / 187), `with_structured_output` parsed a Pydantic report classifying a refused Postgres connection as `infrastructure`, confidence 0.9 (179 / 72). All three work, so no fallback provider is needed. Prices default to 0 (cost not tracked) until set in `.env`.
 
 ### Step 2: Fix cross-file resolution ⬜
 

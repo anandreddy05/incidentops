@@ -65,7 +65,7 @@ Maps README capabilities ([requirements](requirements.md) IDs) to the code as of
 | HITL-2 | Timeouts / retries / failure handling | 📋 | Investigation `failed` status exists in schema but is never set |
 | HITL-3 | State persistence and recovery | 📋 | No LangGraph checkpointer |
 | HITL-4…6 | Human review, approval checkpoints, audit | 📋 | No tables or APIs |
-| NFR-6 | LLM provider abstraction | 🔌 | `core/llm.py` `get_llm()` (Sarvam, OpenAI). Not called by any API; not verified against a live provider |
+| NFR-6 | LLM provider abstraction | 🔌 | `core/llm.py` `get_llm()` (Sarvam, OpenAI) and `compute_cost()`. Not called by any API. Sarvam tool calling, structured output and token usage verified live on 2026-12-11 (`tests/test_llm.py --live`) |
 
 ## Evaluation and metrics
 

@@ -29,6 +29,10 @@ class Settings(BaseSettings):
     sarvam_api_key: SecretStr | None = None
     openai_api_key: SecretStr | None = None
 
+    # Token prices in USD per 1,000 tokens, used to compute the cost of LLM calls.
+    llm_input_cost_per_1k: float = 0.0
+    llm_output_cost_per_1k: float = 0.0
+
     model_config = SettingsConfigDict(
         env_file=ENV_FILE,
         env_file_encoding="utf-8",

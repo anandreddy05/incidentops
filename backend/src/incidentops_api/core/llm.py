@@ -1,4 +1,6 @@
+from collections.abc import Mapping
 from functools import lru_cache
+from typing import Any
 
 from incidentops_api.core.config import get_settings
 
@@ -33,3 +35,20 @@ def get_llm():
         )
 
     raise ValueError(f"Unsupported LLM provider: {provider}")
+
+
+def compute_cost(usage_metadata: Mapping[str, Any] | None) -> float:
+    """Cost in USD of one LLM call, from its LangChain ``usage_metadata``.
+
+    Prices come from ``LLM_INPUT_COST_PER_1K`` and ``LLM_OUTPUT_COST_PER_1K``.
+    Missing usage counts as zero tokens.
+    """
+    if not usage_metadata:
+        return 0.0
+    settings = get_settings()
+    input_tokens = usage_metadata.get("input_tokens", 0) or 0
+    output_tokens = usage_metadata.get("output_tokens", 0) or 0
+    return (
+        input_tokens * settings.llm_input_cost_per_1k
+        + output_tokens * settings.llm_output_cost_per_1k
+    ) / 1000

@@ -23,7 +23,7 @@ flowchart LR
 - **State:** `agents/state.py` `InvestigationState` — `messages` (with `add_messages`), `investigation_id`, `incident_id`, `incident_context`, `evidence`, `final_report`. Only `messages` is used.
 - **Not wired:** no API or service calls `build_investigation_graph()`. `tools/telemetry_tools.py` `get_incident_context(db, incident_id)` is a plain function, not a tool, and unused.
 - **No checkpointer, no interrupts, no timeouts/retries, no persistence of runs or tool calls.**
-- **Not verified:** whether `langchain_sarvam.ChatSarvam` supports `bind_tools` as used, and whether the graph runs end-to-end. No live LLM call was made during documentation.
+- **Not verified:** whether the graph runs end-to-end. The provider itself supports what it needs (see below).
 
 ## LLM provider abstraction (🔌)
 
@@ -34,7 +34,28 @@ flowchart LR
 | `sarvam` (default) | `langchain_sarvam.ChatSarvam` | `SARVAM_API_KEY` |
 | `openai` | `langchain_openai.ChatOpenAI` | `OPENAI_API_KEY` |
 
-The model comes from `LLM_MODEL` (default `sarvam-105b`). An unknown provider or a missing key raises `ValueError`. `backend/tests/test_llm.py` is a manual smoke script (`uv run python tests/test_llm.py`), not a pytest test; it calls the live provider.
+The model comes from `LLM_MODEL` (default `sarvam-105b`). An unknown provider or a missing key raises `ValueError`.
+
+`compute_cost(usage_metadata)` returns the USD cost of one call from `LLM_INPUT_COST_PER_1K` and `LLM_OUTPUT_COST_PER_1K` (both default 0, meaning cost is not tracked). Step 7's callback handler will use it.
+
+### Provider capability check (✅ 2026-12-11, Step 1)
+
+**Decision: keep Sarvam (`sarvam-105b`) as the MVP provider; no fallback needed.** Verified with live calls in `backend/tests/test_llm.py` (marked `live`, run with `uv run pytest tests/test_llm.py --live -v -s`):
+
+| Capability | Result |
+|---|---|
+| `bind_tools` tool calling | ✅ Correct tool name and args; a `ToolMessage` round trip produces a final answer with no further tool calls |
+| Structured output (`with_structured_output`, default function-calling method) | ✅ Parsed into a Pydantic model with a `Literal` category and bounded confidence, no parsing error |
+| `usage_metadata` | ✅ `input_tokens`, `output_tokens`, `total_tokens` on every response |
+| Latency | About 0.3–0.9 s per call in the probe |
+
+Observations that matter for later steps:
+
+- Output tokens include the model's reasoning: a single tool call cost about 180 output tokens. Token budgets (Step 8) must count `output_tokens`, not visible text length.
+- Text content can start with a newline; strip it before storing.
+- Classification depends on the prompt: with a bare one-line prompt, an exploratory probe labelled a `ConnectionRefusedError` as `code`; with the incident details and explicit categories it chose `infrastructure`. The investigation prompt (Steps 8–9) must describe the categories, and evals (Step 10) measure this.
+
+If Sarvam later fails these checks, switch through `LLM_PROVIDER` (OpenAI is already wired) and re-run the live tests.
 
 Keep all model access behind `get_llm()` (or its successor) so the provider can be replaced.
 
@@ -124,5 +145,5 @@ A LangChain callback handler writes one `agent_steps` row per LLM call and per t
 
 ### Open items to verify early
 
-- Sarvam support for `bind_tools`, structured output and `usage_metadata` ([plan.md](../../plan.md) Step 1). If missing, switch provider through `get_llm()` and record it here.
+- ~~Sarvam support for `bind_tools`, structured output and `usage_metadata`~~ ✅ verified 2026-12-11 (see above).
 - Whether the lab test suite runs reliably from a fresh clone against the lab test database (Step 12).

@@ -41,4 +41,5 @@ dev = [
 [tool.pytest.ini_options]
 markers = [
     "neo4j: needs a running Neo4j (uses the real connection instead of the unavailable stub)",
+    "live: calls the live LLM provider and costs money; skipped unless pytest runs with --live",
 ]

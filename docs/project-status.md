@@ -4,11 +4,11 @@
 
 ## Current plan step
 
-**Step 1: LLM provider check** (not started). Step 0 (baseline) ✅ 2026-12-11. Scope decided 2026-12-11: build the core incident flow as an MVP; onboarding features, revisions, auth and deployment are deferred.
+**Step 2: Fix cross-file resolution** (not started). Step 0 (baseline) ✅ and Step 1 (LLM provider check) ✅ 2026-12-11; Sarvam stays the provider. Scope decided 2026-12-11: build the core incident flow as an MVP; onboarding features, revisions, auth and deployment are deferred.
 
 ## Summary
 
-IncidentOps is an early-stage backend. Measured against the README vision it is roughly 10–15% done; against the MVP in [plan.md](../plan.md) the baseline (Step 0) is done. Incident and telemetry intake work end to end with `incidentops-lab`. A well-tested Tree-sitter parser exists but is not integrated. Neo4j is connected but empty. No API calls an LLM. There is no frontend.
+IncidentOps is an early-stage backend. Measured against the README vision it is roughly 10–15% done; against the MVP in [plan.md](../plan.md) Steps 0–1 are done. Incident and telemetry intake work end to end with `incidentops-lab`. A well-tested Tree-sitter parser exists but is not integrated. Neo4j is connected but empty. No API calls an LLM yet, but the Sarvam provider was verified live for tool calling, structured output and token usage. There is no frontend.
 
 ## Working (verified)
 
@@ -18,6 +18,7 @@ IncidentOps is an early-stage backend. Measured against the README vision it is 
 | Rule-based investigation create, list and run | 4 API tests passed on 2026-12-10. 2 completed investigations in the live DB |
 | PostgreSQL schema and migrations | `alembic current` at head `8673899e0321`, and `alembic check` found no drift (2026-12-10) |
 | Neo4j connectivity | Driver connected. A Cypher count query returned 0 nodes (2026-12-10). Optional at startup: `uvicorn` with Neo4j unreachable started and `/health` returned `degraded` (2026-12-11) |
+| Sarvam LLM: tool calling (incl. tool-result round trip), structured output, `usage_metadata` | 2 live tests passed on 2026-12-11 (`uv run pytest tests/test_llm.py --live`). Decision recorded in [agentic-workflows.md](architecture/agentic-workflows.md#provider-capability-check--2026-12-11-step-1) |
 | Python parsing, structure detection, module/import/symbol unit behaviour (incl. lexical-scope call resolution) | Full suite, 101 tests, passed on 2026-12-11 without Docker services |
 
 ## Partially complete
@@ -59,13 +60,13 @@ IncidentOps is an early-stage backend. Measured against the README vision it is 
 
 | Check | Date | Result |
 |---|---|---|
-| `uv run pytest` (full, no Docker services reachable) | 2026-12-11 | **101 passed** in ~5 s |
+| `uv run pytest` (full, no Docker services reachable) | 2026-12-11 | **104 passed, 2 skipped** (`live`) in ~4 s |
 | `uv run ruff check src tests` | 2026-12-11 | **Clean** |
 | `uv run ruff format --check src tests` | 2026-12-11 | **Clean** |
 | `alembic check` | 2026-12-10 | No drift |
-| Live LLM call | — | **Not executed** |
+| Live LLM call (`pytest tests/test_llm.py --live`) | 2026-12-11 | **2 passed** against `sarvam-105b` |
 | `uvicorn` server start | 2026-12-11 | Started with Neo4j up (`/health` → `healthy`) and unreachable (`/health` → `degraded`, 200) |
 
 ## Git working tree
 
-Branch `main`. All work committed on 2026-12-11 (Step 0) in logical commits: dependencies, code intelligence, Neo4j and health, LLM/agent drafts, docs, baseline fixes. `.vscode/` is deliberately left untracked.
+Branch `main`. All work committed on 2026-12-11: Step 0 in logical commits (dependencies, code intelligence, Neo4j and health, LLM/agent drafts, docs, baseline fixes), then Step 1. `.vscode/` is deliberately left untracked.
