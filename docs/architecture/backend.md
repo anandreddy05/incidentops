@@ -1,0 +1,126 @@
+# Backend
+
+Python 3.13 package `incidentops_api` under `backend/src/` (src layout, built with `uv_build`). Status legend: see [docs/README.md](../README.md).
+
+## Package layout
+
+```text
+backend/src/incidentops_api/
+├── main.py            # FastAPI app, lifespan (Neo4j connect/close), /health
+├── api.py             # APIRouter prefix /api/v1: incidents, events, investigations
+├── models.py          # SQLAlchemy ORM models (see data-model.md)
+├── schemas/           # Pydantic v2 request/response models: incident, event, investigation
+├── services/
+│   ├── investigation_service.py  # rule-based run_investigation()
+│   └── evidence_service.py       # search_source_code(): substring grep
+├── db/                # Base, engine/SessionLocal, get_db dependency
+├── core/
+│   ├── config.py      # Settings (pydantic-settings), get_settings()
+│   ├── logging.py     # JSON log formatter
+│   ├── neo4j.py       # Neo4jConnection singleton (async driver)
+│   └── llm.py         # get_llm(): Sarvam / OpenAI chat models   [not integrated]
+├── code_intelligence/ # Tree-sitter analysis (see code-intelligence.md)  [not integrated]
+├── agents/            # LangGraph investigation agent                   [not integrated]
+└── tools/             # LangChain tools for agents                      [not integrated]
+```
+
+`__init__.py` defines a placeholder `main()` that prints a greeting (exposed as the `incidentops-api` script); it is not the server entry point.
+
+## API surface (✅ implemented)
+
+All under `/api/v1` except health. Defined in `api.py` and `main.py`.
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/incidents` | Create incident |
+| GET | `/incidents` | List; filters `status_filter`, `severity`, `service` (filters `Incident.source`), `limit` ≤ 100, `offset` |
+| GET | `/incidents/{incident_id}` | Get one |
+| PATCH | `/incidents/{incident_id}` | Update `status` only (`open`/`investigating`/`resolved`/`closed`) |
+| POST | `/events` | Ingest telemetry event; may create/attach an incident |
+| GET | `/incidents/{incident_id}/events` | Events linked to an incident |
+| POST | `/incidents/{incident_id}/investigations` | Create a `pending` investigation |
+| GET | `/incidents/{incident_id}/investigations` | List investigations |
+| POST | `/investigations/{investigation_id}/run` | Run rule-based investigation synchronously |
+| GET | `/health` | Checks PostgreSQL and Neo4j; 503 if either fails |
+
+There is no authentication or authorization on any endpoint.
+
+## Request flows
+
+### Event ingestion
+
+```mermaid
+sequenceDiagram
+    participant Lab as incidentops-lab
+    participant API as POST /api/v1/events
+    participant DB as PostgreSQL
+    Lab->>API: event (service, environment, attributes.status_code, route/path)
+    API->>DB: insert telemetry_event
+    alt status_code is int and 500–599
+        API->>API: fingerprint = sha256(service|environment|route or path or "unknown")
+        API->>DB: find newest open/investigating incident with fingerprint
+        alt none
+            API->>DB: insert incident (title "<service>: HTTP <code> error", severity high)
+        else found
+            API->>DB: event_count += 1, description overwritten
+        end
+        API->>DB: link event.incident_id
+    end
+    API->>DB: commit
+```
+
+### Investigation run
+
+`run_investigation` (in `services/investigation_service.py`): loads the incident's events → adds an `event_summary` (or `missing_telemetry`) finding → groups 5xx events by `(route, status_code)` into `http_5xx` findings → calls `search_source_code` with the incident title, each event message and each route, deduplicates up to 20 matches into a `source_code_evidence` finding → sets `summary`, `root_cause = None`, `status = completed`. All in one request and one commit. Raises `LookupError` (→ 404) or `ValueError` for non-pending runs (→ 409).
+
+## Configuration
+
+`core/config.py` `Settings` reads the **repository-root** `.env` (path computed from the file location, so it works from any CWD). Fields: `app_name`, `environment`, `log_level`, `database_url`, `neo4j_uri`, `neo4j_username`, `neo4j_password` (SecretStr), `evidence_repo_path`, `llm_provider` (`sarvam`|`openai`), `llm_model`, `sarvam_api_key`, `openai_api_key`. Extra variables are ignored. `get_settings()` is `lru_cache`d — tests override behaviour by monkeypatching module-level `get_settings` references.
+
+Settings are read at import time in `main.py` and `db/session.py` (engine is created on import).
+
+## Lifespan and health
+
+`main.lifespan` calls `neo4j_connection.connect()`, which raises if `NEO4J_PASSWORD` is unset or Neo4j is unreachable — **the app does not start without Neo4j**. `/health` runs a sync `SELECT 1` and an async Neo4j `RETURN 1`.
+
+## Planned MVP additions
+
+Decided 2026-12-11 for [plan.md](../../plan.md). 📋 Not implemented.
+
+### Endpoints
+
+| Method | Path | Step | Purpose |
+|---|---|---|---|
+| POST | `/repositories/ingest` | 5 | Start background graph ingestion of the target repository |
+| GET | `/repositories/ingestions/{id}` | 5 | Ingestion status and stats |
+| POST | `/investigations/{id}/run` | 8 | Now starts the agent in the background and returns at once (202) |
+| GET | `/investigations/{id}` | 8 | Status and structured report |
+| GET | `/investigations/{id}/steps` | 7 | Agent trace |
+| POST | `/investigations/{id}/remediations` | 12 | Start the coding agent (automatic when the confidence gate passes) |
+| GET | `/remediations/{id}` | 12 | Diff, test results, status, PR URL |
+| GET | `/remediations/{id}/steps` | 12 | Coding agent trace |
+| POST | `/remediations/{id}/approve` | 13 | Record approval, resume, push branch and open PR |
+| POST | `/remediations/{id}/reject` | 13 | Record rejection with comment, resume to revise |
+| GET | `/metrics/summary` | 11 | Aggregate tokens, cost, latency and outcomes |
+
+### New settings
+
+| Variable | Step | Purpose |
+|---|---|---|
+| `LLM_INPUT_COST_PER_1K`, `LLM_OUTPUT_COST_PER_1K` | 1 | Cost calculation |
+| `INVESTIGATION_TOKEN_BUDGET` | 8 | Token cap per investigation |
+| `PROMETHEUS_URL` | 9 | Lab Prometheus (default `http://localhost:9090`) |
+| `REMEDIATION_MIN_CONFIDENCE` | 9 | Confidence gate (default 0.7) |
+| `WORKSPACE_DIR` | 12 | Where remediation clones live (outside both repositories) |
+| `REMEDIATION_MAX_FILES`, `REMEDIATION_TOKEN_BUDGET` | 12 | Coding agent limits |
+| `GITHUB_TOKEN`, `LAB_REPO` | 13 | Push and open PRs (`owner/name`) |
+
+`EVIDENCE_REPO_PATH` stays the path of the target repository for analysis.
+
+### Background execution
+
+Investigations, ingestion and remediations run as in-process background tasks (no queue system). On startup, rows left in `running` are marked `failed` with `interrupted`. Paused remediations are resumed from the LangGraph checkpoint. Neo4j becomes optional at startup (plan Step 0): intake works without it, and `/health` reports it as degraded.
+
+## Known backend issues
+
+Tracked in [project-status.md](../project-status.md#known-bugs-and-technical-debt). Most relevant here: blocking DB call in async `/health`; synchronous investigations; `running` status never committed and `failed` never set; no auth.

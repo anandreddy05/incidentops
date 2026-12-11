@@ -1,0 +1,258 @@
+# IncidentOps MVP Plan
+
+This is the build plan. Follow it step by step and tick items off as they are done. Do not start a step until the previous step's **Done when** is met, unless the step says it can run in parallel.
+
+Started 2026-12-11. Status per step: ⬜ not started · 🟨 in progress · ✅ done.
+
+## Goal
+
+A working, demoable MVP that shows AI-engineering skill end to end:
+
+```text
+Error in incidentops-lab
+  → Incident (with stack trace)
+  → Investigation agent (graph-guided, token-budgeted)
+  → Classify: code or not code?
+      ├─ code, confident → Coding agent: fix + regression test → run tests in a separate clone
+      │                     → Human review (approve / reject with feedback → revise, max 2)
+      │                     → Push branch + open PR → CI on incidentops-lab runs
+      └─ not code, or low confidence → Report: likely cause, evidence, suggested actions
+Across everything: trace of every LLM/tool call, tokens, cost, latency, evals
+```
+
+**Why the graph:** the stack trace names the failing function. The Neo4j graph gives its callers, callees and imports, so the agent reads a handful of functions instead of the whole repository. Reading is tiered (signature + docstring → summary → full source), which keeps token cost and latency down. The evals prove this against a naive baseline.
+
+## Out of scope for the MVP
+
+Deferred, not forgotten. Listed in [docs/engineering/implementation-roadmap.md](docs/engineering/implementation-roadmap.md):
+
+- "New developer" onboarding: graph explorer UI and codebase Q&A agent
+- Repository/revision model and incremental re-ingestion (the MVP analyzes the lab at its current HEAD)
+- Authentication, CD/deployment, non-Python languages, change-impact API
+- Separate vector store or embeddings (Neo4j full-text index first)
+- MCP server
+- Low-impact bugs B7, B8, B11, B12 (see [docs/project-status.md](docs/project-status.md))
+
+## Rules for every step
+
+1. Read the architecture doc for the subsystem first (map in [CLAUDE.md](CLAUDE.md)).
+2. Tests for new behaviour. `uv run pytest` and `uv run ruff check src tests` stay green.
+3. Update the matching docs, [docs/project-status.md](docs/project-status.md) and [docs/product/capabilities.md](docs/product/capabilities.md) in the same change. Never mark ✅ without a test or a recorded verification.
+4. Commit at the end of each step (Conventional Commits).
+5. Changes to `incidentops-lab` are made by the owner or with the owner's explicit approval. IncidentOps code never writes to it except through the approved PR flow in Step 13.
+
+## Milestones
+
+| Milestone | Steps | Demo |
+|---|---|---|
+| **A: Investigation works and is measured** | 0–11 | Error → agent report with root cause pointing at file/function, trace, metrics, eval scorecard, simple UI |
+| **B: Remediation with human approval** | 12–16 | Fix + test proposed, reviewed, approved, PR opened, CI runs |
+| **C: Showcase** | 17 | README, diagram, demo video |
+
+Milestone A alone is a complete resume project. Do not start B until A is demoable.
+
+---
+
+## Milestone A: Investigation
+
+### Step 0: Baseline ⬜
+
+**Goal:** committed work, a green suite that never hangs, correct config.
+
+- [ ] Commit the uncommitted work in logical commits (code intelligence, agents/tools/LLM, Neo4j, docs).
+- [ ] Fix `test_health.py` (B2): use `with TestClient(app)`, assert the current body.
+- [ ] Add assertions to the three empty tests in `test_symbols.py` (B3).
+- [ ] `uv run ruff check src tests --fix`, fix the rest, `ruff format`.
+- [ ] Complete `.env.example` (B9): `DATABASE_URL`, `NEO4J_AUTH`, `NEO4J_URI`, `NEO4J_USERNAME`, `NEO4J_PASSWORD`.
+- [ ] Make Neo4j optional at startup (B4): app starts and ingests events when Neo4j is down; `/health` reports it degraded. API tests no longer need Neo4j.
+- [ ] Fix the blocking DB call in async `/health` (B5).
+
+**Done when:** with Docker stopped, `uv run pytest` completes and passes; ruff is clean; `uvicorn` starts and `/health` responds.
+
+### Step 1: LLM provider check ⬜
+
+**Goal:** remove the biggest unknown before building agents on top of it.
+
+- [ ] Verify with a live call that the Sarvam model supports `bind_tools` (tool calling), structured output, and returns token usage (`usage_metadata`).
+- [ ] If any of these fail, decide the fallback (another provider behind `core/llm.py`) and record the decision in [agentic-workflows.md](docs/architecture/agentic-workflows.md).
+- [ ] Add LLM settings for token prices (`LLM_INPUT_COST_PER_1K`, `LLM_OUTPUT_COST_PER_1K`) so cost can be computed.
+- [ ] Turn `tests/test_llm.py` into a pytest test marked `live` (skipped by default).
+
+**Done when:** a recorded live run shows a tool call and a structured response with token counts.
+
+### Step 2: Fix cross-file resolution ⬜
+
+**Goal:** a correct code graph is possible (B1).
+
+- [ ] Use repository-relative POSIX paths everywhere in `RepositoryAnalyzer` (symbols, calls, module index, bindings).
+- [ ] Canonical symbol ID: `<module>:<qualified_name>` (for example `incidentops_lab_api.services.orders:OrderService.create`).
+- [ ] Keep candidate lists and a reason for unresolved calls (not stored as facts).
+- [ ] Add an analyzer-level test on a multi-file fixture repo with relative imports and cross-file calls.
+- [ ] Run on `incidentops-lab`; record resolved / total calls before and after.
+
+**Done when:** the fixture test passes and the lab run resolves cross-file calls (number recorded in [project-status.md](docs/project-status.md)).
+
+### Step 3: Richer extraction for tiered reading ⬜
+
+**Goal:** everything the agent needs for "read cheap first".
+
+- [ ] Extract docstrings for modules, classes and functions.
+- [ ] Extract a clean signature string (name, parameters, return annotation) and decorators.
+- [ ] Compute `source_hash` per symbol (used to cache summaries).
+- [ ] Extract FastAPI route decorators (`@router.get("/path")`) → route string on the handler. Used when there is no stack trace.
+
+**Done when:** parser tests cover docstrings, signatures, decorators and routes.
+
+### Step 4: Stack traces in telemetry ⬜
+
+**Goal:** an incident points at code.
+
+- [ ] **Lab change (owner):** on unhandled exceptions, send `exception_type`, `exception_message` and `stack_frames` (`file`, `line`, `function`) in the event `attributes`.
+- [ ] IncidentOps: normalize frame paths to repo-relative paths (strip everything before the lab source root; drop frames from site-packages).
+- [ ] Include `exception_type` in the incident fingerprint so different errors on one route become different incidents.
+- [ ] Tests for normalization and fingerprinting.
+
+**Done when:** a real error in the lab creates an incident whose events carry normalized frames.
+
+### Step 5: Knowledge graph in Neo4j ⬜
+
+**Goal:** the shared graph exists and can be queried. Schema in [knowledge-graph.md](docs/architecture/knowledge-graph.md).
+
+- [ ] Writer: `Repository`, `File`, `Class`, `Function` nodes; `CONTAINS`, `DEFINES`, `IMPORTS`, `CALLS` edges with `source: "static"`, file and line.
+- [ ] Re-ingest replaces the whole repository's subgraph (idempotent; no duplicates).
+- [ ] Constraints on IDs; full-text index on names, docstrings and summaries.
+- [ ] Ingestion endpoint `POST /api/v1/repositories/ingest` (path from settings), run in the background, status in Postgres.
+- [ ] Graph query service: find symbol by file+line, by name/text, neighbors (callers/callees, depth ≤ 2), source by ID.
+- [ ] Integration tests against Neo4j (marked, skipped when Neo4j is down).
+
+**Done when:** ingesting the lab twice gives identical counts, and "callers of function X" returns correct results; lab repo has no changes (`git status` clean).
+
+### Step 6: Summaries ⬜
+
+**Goal:** tier 2 of tiered reading. The lab has few docstrings (about 10 across 41 files).
+
+- [ ] Generate a 1–2 sentence LLM summary for each function/class without a useful docstring, and for each module.
+- [ ] Store on the node with `summary_source: "docstring" | "llm"` and the `source_hash` it was built from. Regenerate only when the hash changes.
+- [ ] Record tokens and cost of the summary run.
+
+**Done when:** every function node has a summary; a second ingest makes zero LLM calls.
+
+### Step 7: Agent observability ⬜
+
+**Goal:** every agent run is inspectable from the first agent onward.
+
+- [ ] `agent_steps` table (see [data-model.md](docs/architecture/data-model.md)): run, kind (`llm`/`tool`), name, truncated input/output, tokens in/out, cost, latency, error.
+- [ ] LangChain callback handler that writes steps; works for any LangGraph graph.
+- [ ] `GET /api/v1/investigations/{id}/steps`.
+
+**Done when:** a test graph run with a fake LLM produces the expected step rows.
+
+### Step 8: Investigation agent ⬜
+
+**Goal:** replace the rule-based run with the graph-guided agent. Design in [agentic-workflows.md](docs/architecture/agentic-workflows.md).
+
+- [ ] Tools (backed by services, read-only, size-capped): `get_incident_events`, `find_symbols_for_frames`, `search_symbols`, `get_symbol_overview` (signature, docstring, summary), `get_neighbors` (overviews only), `read_symbol_source`, `grep_repository` (fallback).
+- [ ] Token budget per investigation (setting). When exceeded, the agent is forced to finalize.
+- [ ] Structured report: `category` (`code`/`infrastructure`/`configuration`/`unknown`), `root_cause`, `confidence` (0–1), `evidence` (each with symbol ID or event ID, file, line), `suggested_actions`.
+- [ ] Runs in the background; status `pending → running → completed | failed`, with error recorded (B6). On startup, runs stuck in `running` are marked `failed: interrupted`.
+- [ ] Store the report on the investigation (new columns). Rule-based run removed or kept only as a fallback.
+
+**Done when:** on a planted lab bug, the agent names the right file and function, with evidence, and its steps are visible via the API.
+
+### Step 9: Not-code branch ⬜
+
+**Goal:** sensible answers when the cause is not in the code.
+
+- [ ] `query_metrics` tool over the lab Prometheus (`PROMETHEUS_URL`, default `http://localhost:9090`): error rate, p95 latency, target `up`.
+- [ ] The prompt uses exception type and metrics to tell code from infrastructure/configuration (for example `ConnectionRefusedError`, timeouts, target down).
+- [ ] Report for non-code incidents: likely cause, evidence, suggested actions.
+- [ ] Confidence gate: only `category == code` and `confidence ≥ REMEDIATION_MIN_CONFIDENCE` (default 0.7) can continue to remediation. Otherwise the status is `needs_review`.
+
+**Done when:** stopping the lab database produces an `infrastructure` report that does not go to remediation.
+
+### Step 10: Evals v1 ⬜
+
+**Goal:** measured quality, cost and latency. Design in [testing.md](docs/engineering/testing.md#evals).
+
+- [ ] Scenarios in `backend/evals/scenarios/<name>/`: `bug.patch` (applied to a temporary clone of the lab), `events.json` (telemetry with stack trace), `expected.json` (category, file, function). About 6 code bugs and 3 infra failures.
+- [ ] Prometheus is faked from fixture data during evals.
+- [ ] `uv run python -m evals.run` ingests the patched clone, runs the investigation, and prints a scorecard: category accuracy, root-cause accuracy (file / function), tokens, cost, latency p50/p95.
+- [ ] Naive baseline: same agent with only `grep_repository` and a whole-file read tool. Same scorecard.
+- [ ] Save results as JSON under `backend/evals/results/` and record the headline numbers in [project-status.md](docs/project-status.md).
+
+**Done when:** both scorecards are recorded; graph-guided vs naive comparison is in the docs.
+
+### Step 11: Frontend v1 ⬜
+
+**Goal:** Milestone A is demoable in a browser.
+
+- [ ] Next.js app in `frontend/`.
+- [ ] Incidents list; incident page with events and stack trace.
+- [ ] Investigation page: status, report (category, root cause, confidence, evidence with code snippets), step timeline with tokens/cost/latency.
+- [ ] Metrics page: totals and averages from a `GET /api/v1/metrics/summary` endpoint.
+- [ ] Optional: React Flow view of the graph nodes the agent visited.
+
+**Done when:** the whole Milestone A flow can be shown in the browser in under 2 minutes.
+
+---
+
+## Milestone B: Remediation
+
+### Step 12: Coding agent ⬜
+
+**Goal:** a proposed fix with a regression test, validated in a separate clone.
+
+- [ ] Workspace: clone the lab into `WORKSPACE_DIR/<remediation-id>` (outside both repositories), new branch `incidentops/fix-<short-id>`. Never touch the local lab checkout.
+- [ ] Tools: `get_symbol_overview`, `read_symbol_source`, `read_file`, `write_file`, `run_tests`. No shell tool.
+- [ ] Guardrails in code: paths must stay inside the workspace; at most `REMEDIATION_MAX_FILES` (default 5) files changed; existing test files cannot be edited or deleted (new test files only); `run_tests` runs a fixed command with a timeout; step limit and token budget.
+- [ ] Flow: write fix + regression test → run tests → on failure retry, at most 2 times → produce `git diff` and test results.
+- [ ] `remediations` table: investigation, status, branch, diff, test results, attempts, PR URL.
+- [ ] Lab tests need the lab's test database (lab Postgres on port 5434). Document this in setup.
+
+**Done when:** on a planted bug, the agent produces a diff whose tests pass, and the local lab checkout is unchanged.
+
+### Step 13: Human approval and push ⬜
+
+**Goal:** nothing leaves the workspace without a recorded human approval.
+
+- [ ] LangGraph Postgres checkpointer. The remediation graph pauses with `interrupt` after validation.
+- [ ] `approvals` table and API: `POST /api/v1/remediations/{id}/approve`, `.../reject` (with comment).
+- [ ] Reject with comment → agent revises (at most 2 rounds) → paused again for review.
+- [ ] Approve → push the branch to the lab remote and open a PR through the GitHub API (`GITHUB_TOKEN`, `LAB_REPO`). The push service checks for an approval record before doing anything. Never push to the default branch.
+- [ ] A paused remediation survives an API restart and resumes on approval.
+
+**Done when:** approve opens a real PR; reject-with-feedback produces a revised diff; restart-then-approve works.
+
+### Step 14: CI on the lab ⬜
+
+- [ ] **Lab change (owner):** GitHub Actions workflow that runs the lab test suite on pull requests (with a Postgres service container).
+- [ ] The remediation page shows the PR link (CI status optional).
+
+**Done when:** a PR opened by IncidentOps shows a CI run.
+
+### Step 15: Evals v2 ⬜
+
+- [ ] Each code scenario gets `hidden_test.py`, which the agent never sees.
+- [ ] Scorecard adds: fix success (hidden test passes), existing suite still passes, attempts per fix, tokens/cost/latency per remediation.
+
+**Done when:** remediation scorecard recorded in [project-status.md](docs/project-status.md).
+
+### Step 16: Frontend v2 ⬜
+
+- [ ] Remediation page: diff viewer, test results, attempts, Approve / Reject-with-comment, PR link.
+- [ ] Investigation page links to its remediation.
+
+**Done when:** the full flow, from error to PR, can be shown in the browser.
+
+---
+
+## Milestone C: Showcase
+
+### Step 17: README and demo ⬜
+
+- [ ] Rewrite the README around what actually works: problem, flow diagram, architecture, eval results (graph vs naive, fix success), how to run.
+- [ ] Record a 2–3 minute demo video or GIF.
+- [ ] Final docs pass: [project-status.md](docs/project-status.md) and [capabilities.md](docs/product/capabilities.md) accurate.
+- [ ] Remove or replace `Look.md` (superseded by this plan).
+
+**Done when:** a stranger can clone, run and understand the project from the README.

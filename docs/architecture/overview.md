@@ -1,0 +1,105 @@
+# Architecture Overview
+
+The intended architecture is defined in the root [README.md](../../README.md#architecture). This page contrasts it with what exists. Subsystem details: [backend](backend.md), [data model](data-model.md), [code intelligence](code-intelligence.md), [knowledge graph](knowledge-graph.md), [agentic workflows](agentic-workflows.md).
+
+## MVP target architecture
+
+What [plan.md](../../plan.md) builds. The README's full architecture remains the long-term direction.
+
+```mermaid
+flowchart TD
+    LAB[incidentops-lab<br/>5xx events + stack traces] -->|POST /api/v1/events| API[FastAPI backend]
+    UI[Next.js dashboard] --> API
+    API --> PG[(PostgreSQL<br/>incidents, events, investigations,<br/>agent_steps, remediations, approvals,<br/>LangGraph checkpoints)]
+    ING[Ingestion<br/>Tree-sitter analyzer + summaries] --> KG[(Neo4j<br/>code graph: files, classes,<br/>functions, IMPORTS, CALLS)]
+    API --> INV[Investigation agent<br/>LangGraph, token budget]
+    INV -->|graph tools, tiered reading| KG
+    INV -->|query_metrics| PROM[Lab Prometheus]
+    INV --> GATE{code and<br/>confident?}
+    GATE -->|no| REP[Report: likely cause,<br/>evidence, suggested actions]
+    GATE -->|yes| COD[Coding agent<br/>fix + regression test]
+    COD -->|edits, run_tests| WS[Separate clone<br/>WORKSPACE_DIR]
+    COD --> HR{Human review<br/>interrupt}
+    HR -->|reject + feedback| COD
+    HR -->|approve| PR[Push branch + open PR<br/>GitHub API]
+    PR --> CI[CI on incidentops-lab]
+    INV -. get_llm .-> LLM[Sarvam AI]
+    COD -. get_llm .-> LLM
+    INV & COD -->|callback: tokens, cost, latency| PG
+```
+
+### Key MVP design decisions
+
+| Decision | Choice | Detail |
+|---|---|---|
+| How the agent picks code | Stack frames → graph nodes → neighbors (depth ≤ 2), tiered reading | [agentic-workflows.md](agentic-workflows.md#investigation-agent-mvp-design) |
+| Graph scope | One repository at HEAD, full re-ingest, summaries cached by hash | [knowledge-graph.md](knowledge-graph.md#mvp-schema-decided) |
+| Incident ↔ graph link | Evidence in Postgres stores graph symbol IDs; incidents are not mirrored into Neo4j | [knowledge-graph.md](knowledge-graph.md#mvp-schema-decided) |
+| Where code is changed | Only a separate clone under `WORKSPACE_DIR`; push only after a recorded approval | [agentic-workflows.md](agentic-workflows.md#coding-agent-mvp-design) |
+| Pause/resume | LangGraph Postgres checkpointer with `interrupt` | [agentic-workflows.md](agentic-workflows.md#human-approval) |
+| Background work | In-process background tasks; stale `running` runs marked failed at startup | [backend.md](backend.md#planned-mvp-additions) |
+| Observability | Every LLM/tool call written to `agent_steps` by a callback handler | [data-model.md](data-model.md#planned-mvp-tables) |
+
+## Long-term architecture (README)
+
+```mermaid
+flowchart TD
+    UI[Dashboard<br/>Next.js + React Flow] --> API[FastAPI backend]
+    API --> CI[Code intelligence<br/>Tree-sitter, symbol resolution, impact analysis]
+    API --> INV[Incident investigation<br/>LangGraph agents, tools, hypotheses]
+    API --> REM[Code remediation<br/>patch generation, isolated validation]
+    CI --> KG[(Neo4j<br/>shared knowledge graph)]
+    INV --> KG
+    REM --> KG
+    INV --> PG[(PostgreSQL<br/>incidents, telemetry, investigations,<br/>evidence, approvals, audit)]
+    REM --> PG
+    INV -. LLM abstraction .-> LLM[Sarvam AI]
+    REM --> HR{Human review<br/>and authorization}
+    HR --> GIT[Authorized Git workflow]
+```
+
+## Current architecture (2026-12-11)
+
+```mermaid
+flowchart TD
+    LAB[incidentops-lab<br/>posts HTTP 5xx events] -->|POST /api/v1/events| API[FastAPI app<br/>main.py + api.py]
+    API --> SVC[investigation_service<br/>rule-based]
+    SVC --> GREP[evidence_service<br/>substring grep on EVIDENCE_REPO_PATH]
+    API --> PG[(PostgreSQL<br/>incidents, telemetry_events, investigations)]
+    API -->|startup connect + /health only| NEO[(Neo4j<br/>empty)]
+
+    subgraph NotIntegrated[Present but not called by any API]
+        ANA[code_intelligence.RepositoryAnalyzer<br/>in-memory Tree-sitter analysis]
+        AGENT[agents.build_investigation_graph<br/>LangGraph ReAct loop]
+        LLMF[core.llm.get_llm<br/>Sarvam / OpenAI]
+        AGENT --> LLMF
+        AGENT --> TOOL[tools.search_repository] --> GREP
+    end
+```
+
+## Component responsibilities
+
+| Component | Intended responsibility | Current state |
+|---|---|---|
+| FastAPI | All backend APIs | Incidents, events, investigations, `/health` |
+| PostgreSQL | Operational data, evidence, execution history, approvals, remediation, audit | Three tables; findings stored as JSON |
+| Neo4j | Shared code/runtime knowledge graph, retrieval | Driver connects; no schema, no data |
+| Tree-sitter | Deterministic structural analysis | Python parser + resolvers, in memory only |
+| LangGraph | Workflows, checkpoints, recovery | One agent-graph builder, never invoked; no checkpointer |
+| Sarvam AI | Initial LLM | Factory exists, unused, unverified |
+| Next.js / React Flow | Dashboard | Absent |
+| Git integration, isolated validation runner | Patch generation and validation | Absent |
+
+## Key cross-cutting relationships
+
+- **Code intelligence ↔ investigation.** The intended link is the shared graph: telemetry (route, exception, stack frame) → graph node (handler, function) → callers/callees/dependencies → evidence. Today the two sides share no code: investigation uses `evidence_service` grep; code intelligence uses its own scanner and parser. The plan unifies them through the graph ([plan.md](../../plan.md) Steps 2–8); `grep_repository` stays only as an agent fallback.
+- **PostgreSQL ↔ Neo4j.** No cross-store identifier scheme exists yet. Decided for the MVP: evidence in Postgres references graph nodes by canonical symbol ID (`<module>:<qualified_name>`); see [knowledge-graph.md](knowledge-graph.md#mvp-schema-decided).
+- **Deterministic vs inferred.** No data structure records provenance yet. The only provenance-like pattern in code is `PythonSourceRoot(confidence, reason)`.
+
+## Architectural inconsistencies to be aware of
+
+1. README project structure lists `api/` and `models/` packages; the code uses single modules `api.py` and `models.py`, and has an unlisted `tools/` package.
+2. README lists "Python AST analysis"; the code uses Tree-sitter only.
+3. The app refuses to start if Neo4j is unreachable, coupling incident intake to the graph store (fixed in plan Step 0).
+4. Sync SQLAlchemy is used alongside the async Neo4j driver; `/health` is `async` but runs a blocking DB call.
+5. Two independent "search the code" paths (grep vs analyzer) with different ignore lists.

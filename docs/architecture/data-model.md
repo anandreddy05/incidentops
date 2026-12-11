@@ -1,0 +1,101 @@
+# Data Model (PostgreSQL)
+
+**Responsibility (intended, per README):** incidents, telemetry, investigations, evidence, execution history, approvals, remediation records, audit data. **Current:** only the first three. Graph data belongs in Neo4j ([knowledge-graph.md](knowledge-graph.md)).
+
+ORM: SQLAlchemy 2.0 declarative (`Mapped`/`mapped_column`) in `backend/src/incidentops_api/models.py`; base in `db/base.py`. Sync engine (`psycopg` 3) in `db/session.py`.
+
+## Current schema
+
+```mermaid
+erDiagram
+    incidents ||--o{ telemetry_events : "incident_id (SET NULL)"
+    incidents ||--o{ investigations : "incident_id (CASCADE)"
+    incidents {
+        uuid id PK
+        string title "255"
+        text description
+        string status "50, default open"
+        string severity "20, default medium"
+        string source "100, default unknown"
+        string fingerprint "64, indexed"
+        int event_count "default 1"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    telemetry_events {
+        uuid id PK
+        string event_type "100"
+        string service "100"
+        string environment "50"
+        string severity "20"
+        text message
+        timestamptz occurred_at "nullable"
+        json attributes
+        uuid incident_id FK "nullable"
+        timestamptz received_at
+    }
+    investigations {
+        uuid id PK
+        uuid incident_id FK "indexed"
+        string status "20, default pending"
+        text summary
+        text root_cause
+        json findings
+        timestamptz started_at
+        timestamptz completed_at
+        timestamptz created_at
+    }
+```
+
+### Value conventions (not enforced by the database)
+
+| Field | Values used in code |
+|---|---|
+| `incidents.status` | `open`, `investigating`, `resolved`, `closed` (only PATCH validates these) |
+| `incidents.severity` | Free string; ingestion uses `high` |
+| `investigations.status` | `pending`, `running`, `completed`, `failed` (response schema `Literal`) |
+| `investigations.findings[]` | Objects with `type` (`missing_telemetry`, `event_summary`, `http_5xx`, `source_code_evidence`), `description`, `evidence_event_ids`, optional `evidence` |
+| `telemetry_events.attributes` | Free JSON; ingestion reads `status_code`, `route`, `path`. The lab also sends `method`, `request_id`, `duration_ms` |
+
+## Migrations
+
+Alembic, `backend/migrations/`, linear history:
+
+| Revision | Change |
+|---|---|
+| `bdb42551a933` | create `incidents` |
+| `46038c7eca8d` | create `telemetry_events` |
+| `24987b33953b` | add `incidents.fingerprint` (+ index) and `telemetry_events.incident_id` FK |
+| `49e8272eedd1` | add `incidents.event_count` |
+| `8673899e0321` (head) | create `investigations` |
+
+On 2026-12-10, the local database was at head and `alembic check` reported no drift. `migrations/env.py` takes the URL from `Settings.database_url` and uses `Base.metadata` for autogenerate. How to add migrations: [coding-conventions.md](../engineering/coding-conventions.md#adding-a-model-and-migration).
+
+## Planned MVP tables
+
+Decided 2026-12-11 for [plan.md](../../plan.md). 📋 Not implemented. Exact columns are finalized in each step's migration and recorded here.
+
+| Change | Step | Purpose |
+|---|---|---|
+| `investigations` + `category`, `confidence`, `report` (JSON: evidence, suggested actions), `error`, `updated_at`, `tokens_total`, `cost_total`, `latency_ms`; statuses add `needs_review` | 8–9 | Structured agent report and failure recording |
+| `ingestion_runs`: `id`, `repository`, `status`, `started_at`, `completed_at`, `stats` (JSON: files, symbols, calls resolved/total, summaries generated), `error` | 5 | Background graph ingestion status |
+| `agent_steps`: `id`, `run_type` (`investigation`/`remediation`/`summary`), `run_id`, `seq`, `kind` (`llm`/`tool`), `name`, `input` and `output` (truncated), `tokens_in`, `tokens_out`, `cost`, `latency_ms`, `error`, `created_at` | 7 | Trace of every LLM and tool call; source for metrics and evals |
+| `remediations`: `id`, `investigation_id`, `status` (`running`/`awaiting_review`/`revising`/`approved`/`rejected`/`pr_opened`/`failed`), `branch`, `workspace_path`, `diff`, `test_results` (JSON), `attempts`, `review_rounds`, `pr_url`, `error`, timestamps | 12 | Coding agent output and lifecycle |
+| `approvals`: `id`, `remediation_id`, `decision` (`approve`/`reject`), `comment`, `actor`, `created_at` | 13 | Human decisions; the push service requires an `approve` row |
+| LangGraph checkpoint tables (created by the Postgres checkpointer) | 13 | Pause/resume across restarts |
+
+Evidence stays inside `investigations.report` for the MVP and references graph nodes by canonical symbol ID ([knowledge-graph.md](knowledge-graph.md#mvp-schema-decided)). A separate evidence table is deferred.
+
+## Gaps against requirements
+
+| Gap | Impact |
+|---|---|
+| No enums/check constraints on status/severity | Invalid values can be stored via create endpoints |
+| `findings` is untyped `JSON` (not `JSONB`), no evidence/hypothesis tables | Cannot query, link or audit evidence (INV-4, NFR-2) |
+| No unique constraint for open-incident fingerprint | Concurrent 5xx events can create duplicate incidents |
+| Fingerprint falls back to raw `path` | Paths containing IDs would create one incident per ID |
+| Only 5xx events with integer `status_code` link to incidents | Other events are stored unattached |
+| `investigations` lacks `updated_at`, error details, trigger, agent-run link | No failure recording or execution history (HITL-2, HITL-6) |
+| No tables for agent runs, approvals, remediation | Planned above |
+| No tables for repositories/revisions or a general audit log | Deferred; see [roadmap](../engineering/implementation-roadmap.md#deferred-work-post-mvp-backlog) |
+| API tests use SQLite, not PostgreSQL | JSON behaviour and migrations are not tested |

@@ -1,0 +1,82 @@
+# Capabilities vs Implementation
+
+Maps README capabilities ([requirements](requirements.md) IDs) to the code as of **2026-12-11**. Legend: ✅ implemented and verified · ⚠️ partial · 🔌 present but not integrated · 📋 planned, not implemented · 🐞 known issue. Bugs and verification details: [project-status.md](../project-status.md). Which requirements are in the MVP: [requirements.md](requirements.md) (Scope column); build order: [plan.md](../../plan.md).
+
+## Codebase intelligence
+
+| Req | Capability | Status | Where / notes |
+|---|---|---|---|
+| CI-1 | Repository registration, revision-aware analysis | 📋 | No repository/revision model. A single repo path comes from `EVIDENCE_REPO_PATH` |
+| CI-1 | Read-only file discovery | ✅ | `code_intelligence/repository.py` `RepositoryScanner` (tests pass). Slow on large trees |
+| CI-2 | Python classes/functions/methods with locations | ✅ | `code_intelligence/parser.py` `PythonParser` (Tree-sitter, Python only) |
+| CI-2 | Packages, source roots, module names | ✅ | `structure_detector.py`, `modules.py` (two overlapping implementations) |
+| CI-2 | Non-Python languages | 📋 | Scanner accepts many extensions; only Python is parsed |
+| CI-3 | Imports and call sites extracted | ✅ | `parser.py` |
+| CI-4 | Import resolution | ⚠️ | `imports.py` `ImportResolver`; works in unit tests |
+| CI-4 | Cross-file call resolution | 🐞 | Broken in the end-to-end `RepositoryAnalyzer` (path identity bug) |
+| CI-4 | Explicit ambiguity / confidence | 📋 | Ambiguous calls become unresolved; candidates are discarded |
+| CI-5 | Persist to knowledge graph | 📋 | Nothing is written to Neo4j |
+| CI-6 | Symbol search / source retrieval API | 📋 | No code-intelligence routes; `RepositoryAnalyzer` is only called by tests |
+| CI-6 | Text search over source | ⚠️ | `services/evidence_service.py` substring grep over `.py` files |
+| CI-7 | Dependency / call graph exploration, execution paths | 📋 | |
+| CI-8 | Change-impact analysis | 📋 | |
+| CI-9 | Natural-language Q&A | 📋 | Post-MVP |
+| CI-10 | Docstrings, signatures, decorators, routes, content hash | 📋 | plan Step 3. Parser extracts none of these today |
+| CI-11 | Cached per-symbol summaries (AI-generated, marked) | 📋 | plan Step 6 |
+
+## Incident investigation
+
+| Req | Capability | Status | Where / notes |
+|---|---|---|---|
+| INV-1 | Incident create/list/get/update | ✅ | `api.py`, tests in `test_incidents_api.py` |
+| INV-1 | Telemetry event ingestion with 5xx → incident grouping | ✅ | `POST /api/v1/events`; `incidentops-lab` posts 5xx events here |
+| INV-1 | Traces, metrics, logs, exception/stack data | 📋 | Lab runs Prometheus/Jaeger/Grafana; IncidentOps reads none |
+| INV-2 | Runtime-to-code correlation | 📋 | No route → handler mapping, no graph |
+| INV-3 | Code context retrieval | ⚠️ | Grep-based only; in practice returns no matches for real incident text |
+| INV-4 | Root-cause hypotheses | 📋 | `root_cause` is always `None` |
+| INV-5 | Rule-based investigation run | ✅ | `services/investigation_service.py` `run_investigation` (synchronous) |
+| INV-5 | LangGraph agent with tools | 🔌 | `agents/investigation_agent.py` builds a graph that nothing invokes |
+| INV-6 | Evaluate / refine hypotheses | 📋 | |
+| INV-7 | Structured reports / remediation recommendations | ⚠️ | Findings are an untyped JSON list; no recommendations |
+| INV-8 | Code / infrastructure / configuration classification | 📋 | plan Steps 8–9 |
+| INV-9 | Confidence gate before remediation | 📋 | plan Step 9 |
+| INV-10 | Token budget per investigation | 📋 | plan Step 8 |
+
+## Code remediation
+
+| Req | Capability | Status |
+|---|---|---|
+| REM-1…5 | Patch proposals, diffs, isolated validation, review | 📋 Nothing implemented (plan Steps 12–13) |
+| REM-6…7 | Regression test per fix; revise on feedback | 📋 plan Steps 12–13 |
+| REM-8…9 | Branch + PR after approval; CI on the lab | 📋 plan Steps 13–14 |
+
+## Knowledge graph
+
+| Req | Capability | Status | Where / notes |
+|---|---|---|---|
+| KG-* | Neo4j service and driver | 🔌 | `docker-compose.yml`, `core/neo4j.py`; connected at startup, used only by `/health` |
+| KG-1…6 | Schema, writes, provenance, incident links, retrieval | 📋 | Database contained 0 nodes when inspected (2026-12-10) |
+
+## Agent execution and HITL
+
+| Req | Capability | Status | Where / notes |
+|---|---|---|---|
+| HITL-1 | Controlled tool execution | 🔌 | One tool (`tools/source_code_tools.py` `search_repository`) bound to the unused agent |
+| HITL-2 | Timeouts / retries / failure handling | 📋 | Investigation `failed` status exists in schema but is never set |
+| HITL-3 | State persistence and recovery | 📋 | No LangGraph checkpointer |
+| HITL-4…6 | Human review, approval checkpoints, audit | 📋 | No tables or APIs |
+| NFR-6 | LLM provider abstraction | 🔌 | `core/llm.py` `get_llm()` (Sarvam, OpenAI). Not called by any API; not verified against a live provider |
+
+## Evaluation and metrics
+
+| Req | Capability | Status |
+|---|---|---|
+| EVAL-1…3 | Scenario set, scorecard, naive baseline | 📋 plan Step 10 |
+| EVAL-4 | Fix success via hidden tests | 📋 plan Step 15 |
+| EVAL-5 | Metrics summary API | 📋 plan Step 11 |
+
+## Dashboard
+
+| Req | Capability | Status |
+|---|---|---|
+| UI-1…5 | Next.js + React Flow dashboard | 📋 No frontend exists in this repository. MVP views: plan Steps 11 and 16; graph explorer post-MVP |
