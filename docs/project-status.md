@@ -4,11 +4,11 @@
 
 ## Current plan step
 
-**Step 2: Fix cross-file resolution** (not started). Step 0 (baseline) ✅ and Step 1 (LLM provider check) ✅ 2026-12-11; Sarvam stays the provider. Scope decided 2026-12-11: build the core incident flow as an MVP; onboarding features, revisions, auth and deployment are deferred.
+**Step 3: Richer extraction for tiered reading** (not started). Step 0 (baseline), Step 1 (LLM provider check; Sarvam stays the provider) and Step 2 (cross-file resolution) ✅ 2026-12-11. Scope decided 2026-12-11: build the core incident flow as an MVP; onboarding features, revisions, auth and deployment are deferred.
 
 ## Summary
 
-IncidentOps is an early-stage backend. Measured against the README vision it is roughly 10–15% done; against the MVP in [plan.md](../plan.md) Steps 0–1 are done. Incident and telemetry intake work end to end with `incidentops-lab`. A well-tested Tree-sitter parser exists but is not integrated. Neo4j is connected but empty. No API calls an LLM yet, but the Sarvam provider was verified live for tool calling, structured output and token usage. There is no frontend.
+IncidentOps is an early-stage backend. Measured against the README vision it is roughly 10–15% done; against the MVP in [plan.md](../plan.md) Steps 0–2 are done. Incident and telemetry intake work end to end with `incidentops-lab`. A well-tested Tree-sitter analyzer resolves cross-file calls with canonical symbol IDs, but is not integrated (in memory only). Neo4j is connected but empty. No API calls an LLM yet, but the Sarvam provider was verified live for tool calling, structured output and token usage. There is no frontend.
 
 ## Working (verified)
 
@@ -19,11 +19,12 @@ IncidentOps is an early-stage backend. Measured against the README vision it is 
 | PostgreSQL schema and migrations | `alembic current` at head `8673899e0321`, and `alembic check` found no drift (2026-12-10) |
 | Neo4j connectivity | Driver connected. A Cypher count query returned 0 nodes (2026-12-10). Optional at startup: `uvicorn` with Neo4j unreachable started and `/health` returned `degraded` (2026-12-11) |
 | Sarvam LLM: tool calling (incl. tool-result round trip), structured output, `usage_metadata` | 2 live tests passed on 2026-12-11 (`uv run pytest tests/test_llm.py --live`). Decision recorded in [agentic-workflows.md](architecture/agentic-workflows.md#provider-capability-check--2026-12-11-step-1) |
-| Python parsing, structure detection, module/import/symbol unit behaviour (incl. lexical-scope call resolution) | Full suite, 101 tests, passed on 2026-12-11 without Docker services |
+| Python parsing, structure detection, module/import/symbol unit behaviour (incl. lexical-scope call resolution) | Full suite passed on 2026-12-11 without Docker services |
+| End-to-end repository analysis with cross-file call resolution, canonical symbol IDs `<module>:<qualified_name>`, unresolved reasons and candidates | Analyzer tests on the multi-file fixture `tests/fixtures/sample_repo` (2026-12-11). On `incidentops-lab`: 88 of 1,086 calls resolved, 50 cross-file (before: 36, 0 cross-file); details in [code-intelligence.md](architecture/code-intelligence.md#measured-on-incidentops-lab) |
 
 ## Partially complete
 
-- **Repository analysis:** runs end to end, but cross-file resolution is broken (see bugs). In memory only.
+- **Repository analysis:** runs end to end with cross-file resolution. In memory only; no docstrings, signatures or routes yet (Step 3). Calls on instances (`obj.method()`) are not resolved (no type inference).
 - **Source-code evidence:** grep only. On real lab incidents it produced no matches.
 - **Telemetry:** HTTP 5xx events only. No traces, metrics, logs or exception data.
 
@@ -41,7 +42,7 @@ IncidentOps is an early-stage backend. Measured against the README vision it is 
 
 | # | Issue | Location | Plan |
 |---|---|---|---|
-| B1 | 🐞 Absolute vs relative path mismatch breaks relative imports and all cross-file call resolution. On the lab repo: 36 of 1,086 calls resolved, all same-file | `code_intelligence/analyzer.py` | Step 2 |
+| B1 | ✅ Fixed 2026-12-11: repository-relative POSIX paths everywhere. Lab: 36 → 88 of 1,086 calls resolved, 0 → 50 cross-file | `code_intelligence/analyzer.py` | Step 2 |
 | B2 | ✅ Fixed 2026-12-11: uses `with TestClient(app)`, covers healthy/degraded/unhealthy | `tests/test_health.py` | Step 0 |
 | B3 | ✅ Fixed 2026-12-11: assertions added; lexical-scope resolution implemented so they pass | `tests/test_symbols.py`, `symbols.py` | Step 0 |
 | B4 | ✅ Fixed 2026-12-11: Neo4j optional at startup, short driver timeouts, tests stub it | `main.py`, `core/neo4j.py`, `tests/conftest.py` | Step 0 |
@@ -50,7 +51,7 @@ IncidentOps is an early-stage backend. Measured against the README vision it is 
 | B7 | Race on fingerprint deduplication (no unique constraint). Raw `path` fallback can explode the incident count | `api.py` `ingest_event` | Deferred |
 | B8 | No enums or check constraints for status and severity. `findings` is untyped JSON | `models.py` | Deferred |
 | B9 | ✅ Fixed 2026-12-11: all variables present | `.env.example` | Step 0 |
-| B10 | Duplicate module-naming logic. An empty source-root list yields an empty module index | `structure_detector.py`, `modules.py` | Step 2 |
+| B10 | Duplicate module-naming logic (`ModuleIndex` is the source of truth; `PythonProjectStructure.modules` is unused downstream). ✅ Empty source roots fixed 2026-12-11: the analyzer falls back to the repository root | `structure_detector.py`, `modules.py` | Deferred (duplication) |
 | B11 | Scanner walks ignored directories before filtering (16 s on the lab repo). Uses the deprecated `gitwildmatch` pathspec | `code_intelligence/repository.py` | Deferred |
 | B12 | Two independent source-search implementations with different ignore lists | `services/evidence_service.py` vs `code_intelligence/` | Deferred (grep kept as fallback tool) |
 | B13 | No authentication on any endpoint | `api.py` | Deferred |
@@ -60,7 +61,7 @@ IncidentOps is an early-stage backend. Measured against the README vision it is 
 
 | Check | Date | Result |
 |---|---|---|
-| `uv run pytest` (full, no Docker services reachable) | 2026-12-11 | **104 passed, 2 skipped** (`live`) in ~4 s |
+| `uv run pytest` (full, no Docker services reachable) | 2026-12-11 | **126 passed, 2 skipped** (`live`) in ~2 s |
 | `uv run ruff check src tests` | 2026-12-11 | **Clean** |
 | `uv run ruff format --check src tests` | 2026-12-11 | **Clean** |
 | `alembic check` | 2026-12-10 | No drift |
@@ -69,4 +70,4 @@ IncidentOps is an early-stage backend. Measured against the README vision it is 
 
 ## Git working tree
 
-Branch `main`. All work committed on 2026-12-11: Step 0 in logical commits (dependencies, code intelligence, Neo4j and health, LLM/agent drafts, docs, baseline fixes), then Step 1. `.vscode/` is deliberately left untracked.
+Branch `main`. All work committed on 2026-12-11: Step 0 in logical commits (dependencies, code intelligence, Neo4j and health, LLM/agent drafts, docs, baseline fixes), then Steps 1 and 2. `.vscode/` is deliberately left untracked.

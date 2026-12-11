@@ -68,8 +68,15 @@ class RepositoryAnalyzer:
 
         python_files = [file for file in files if file.extension == ".py"]
 
+        # Every path in the analysis is repository-relative POSIX
+        # (`backend/src/app/main.py`), the same identity the module index
+        # and import bindings use. Absolute paths would never match them.
         parse_results = [
-            self.parser.parse_file(file.absolute_path) for file in python_files
+            self.parser.parse_source(
+                source_bytes=file.absolute_path.read_bytes(),
+                file_path=file.path,
+            )
+            for file in python_files
         ]
 
         project_structure = self.structure_detector.detect(
@@ -110,12 +117,15 @@ class RepositoryAnalyzer:
                     )
                 ]
 
-        # detected_source_roots = [root.path for root in project_structure.source_roots]
+        # Without detected packages (a flat repository of scripts), index
+        # modules relative to the repository root so symbols still get
+        # module-qualified IDs. The detected structure is left as it is.
+        module_roots = [root.path for root in project_structure.source_roots] or ["."]
 
         module_index = self.module_indexer.build_index(
             repository_path=repository_path,
             source_files=[file.path for file in python_files],
-            source_roots=[root.path for root in project_structure.source_roots],
+            source_roots=module_roots,
         )
 
         symbol_index = self.symbol_resolver.build_index(

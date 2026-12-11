@@ -15,7 +15,9 @@ flowchart LR
     R --> OUT[RepositoryAnalysis<br/>analyzer.py]
 ```
 
-`RepositoryAnalyzer.analyze(repository_path, source_root=None)` orchestrates the steps and returns `RepositoryAnalysis` (files, parse results, project structure, `ModuleIndex`, `SymbolIndex`). A manual `source_root` must lie inside the repository and overrides detection.
+`RepositoryAnalyzer.analyze(repository_path, source_root=None)` orchestrates the steps and returns `RepositoryAnalysis` (files, parse results, project structure, `ModuleIndex`, `SymbolIndex`). A manual `source_root` must lie inside the repository and overrides detection. If no source root is detected (a flat repository without packages), modules are indexed relative to the repository root, so symbols still get module-qualified IDs.
+
+**Path identity:** every path in the analysis (parse results, symbols, calls, module index, import bindings) is the **repository-relative POSIX path** from the scanner, for example `backend/src/app/main.py`. The analyzer reads bytes from the absolute path but parses them under the relative path (`PythonParser.parse_source`).
 
 ## Components
 
@@ -26,41 +28,75 @@ flowchart LR
 | `structure.py` | Dataclasses `PythonSourceRoot(path, confidence, reason)`, `PythonPackage`, `PythonModuleFile`, `PythonProjectStructure` | |
 | `structure_detector.py` | Source roots (directories containing top-level `__init__.py` packages, confidence 0.85), packages, modules, warnings | Namespace packages are not detected |
 | `modules.py` `ModuleIndexer` | `ModuleIndex` (name → module, file → module, duplicates) | `find_by_name` returns `None` for ambiguous (duplicate) names |
-| `bindings.py` / `imports.py` `ImportResolver` | `ImportBinding(local_name, imported_name, module_name, target_file, is_module_import)` per file | Resolves relative imports; skips wildcard and unresolvable imports |
+| `bindings.py` / `imports.py` `ImportResolver` | `ImportBinding(local_name, imported_name, module_name, target_file, is_module_import)` per file | Resolves relative imports. `from pkg import submodule` becomes a module binding to the submodule's file. Skips wildcard and unresolvable (external) imports |
 | `symbols.py` `SymbolResolver` | `SymbolIndex` with `Symbol`s and `ResolvedCall`s | See below |
 
-## Call resolution rules (`SymbolResolver._resolve_call`)
+## Symbol identity
 
-Applied in order; a call stays unresolved unless exactly one candidate matches:
+`Symbol.id` is the **canonical symbol ID** `<module>:<qualified_name>`, for example `incidentops_lab_api.services.order_service:OrderService.create`. `qualified_name` is file-local (`Class.method`, `outer.inner`); `module` comes from the `ModuleIndex`. Files outside every source root (tests, scripts, migrations) have no module name, so their symbols use the path instead: `tests/test_orders.py:test_create`. The graph prefixes `<repo>:` ([knowledge-graph.md](knowledge-graph.md#nodes)).
 
-1. `self.x()` → method `x` on the caller's class, same file.
-2. `A.B.x()` → method on a class in the same file (also relative to the caller's enclosing class).
-3. `mod.x()` → symbol `x` in the file of a unique module-import binding whose local name prefixes the callee.
-4. `x()` → symbol bound by a unique `from … import x [as …]`.
-5. `x()` with no binding → function in the same file, by Python lexical scoping (`_resolve_lexical_function`): the caller's own scope, then each enclosing function outward, then module level. Class bodies are skipped (methods do not see class-level names). The nearest scope that defines `x` wins, so shadowing resolves to the inner function; two definitions in that scope are ambiguous.
+`SymbolIndex.find_by_id(id)` returns the symbol, or `None` when the ID is absent or ambiguous. A name defined twice in the same scope (conditional definitions, redefinitions) gives a duplicate ID; these are listed in `SymbolIndex.duplicate_ids` and Step 5 must decide how to store them.
 
-Design property worth preserving: **ambiguity yields "unresolved", never a guess.** Missing: the candidates and reason are not recorded.
+## Resolved calls
+
+Each call site becomes a `ResolvedCall` with `caller` (file-local qualified name), `caller_symbol` (the enclosing `Symbol`, or `None` at module/class level), `callee` text, file, line and column, plus:
+
+- `resolved_symbol`: set only when exactly one definition matches. Only these are facts (future `CALLS` edges).
+- `unresolved_reason` and `candidates` for everything else. **These are hints for agents, never stored as facts.**
+
+| `unresolved_reason` | Meaning | `candidates` |
+|---|---|---|
+| `ambiguous` | More than one definition matches | The matching definitions |
+| `external_import` | Name bound by an import outside the repository (stdlib, packages) | none |
+| `import_target_missing` | Imported from a repository module that does not define it as a function or class (module-level variable, re-export) | Same-named repository symbols |
+| `unknown_receiver` | `obj.method()` on an object of unknown type (needs type inference) | Repository methods with that name |
+| `no_definition` | No definition in scope: builtin, inherited method, star import, dynamic name | Same-named repository symbols |
+
+Candidates for the last three are name matches across the repository: methods for attribute calls, functions and classes for bare names.
+
+## Call resolution rules (`SymbolResolver._find_candidates`)
+
+Applied in order; a call is resolved only if exactly one candidate matches. Lookups match the full qualified name in the target file, not just the last name segment.
+
+1. `self.x()` → method `x` on the caller's class, same file. `self.a.x()` → `unknown_receiver`.
+2. `A.B.x()` → method on a class in the same file (also relative to the caller's enclosing class). Falls through to rule 3 if no unique class matches.
+3. Dotted calls through an import:
+   - `mod.x()` / `mod.Cls.x()` → `x` / `Cls.x` in the file of a module binding. `import a.b.c` is matched only by `a.b.c.x()` (the name `a` is the package); aliased and `from pkg import mod` bindings by `alias.x()`. The longest matching module prefix wins.
+   - `Cls.x()` where `Cls` comes from `from mod import Cls` → `Cls.x` in that module.
+4. `x()` → symbol bound by a unique `from … import x [as …]` (top-level definitions only).
+5. `x()` with no binding → function or class in the same file, by Python lexical scoping (`_lexical_definition`): the caller's own scope, then each enclosing function outward, then module level. Class bodies are skipped (methods do not see class-level names). The nearest scope that defines `x` wins, so shadowing resolves to the inner function; two definitions in that scope are ambiguous.
+
+Design property worth preserving: **ambiguity yields "unresolved", never a guess**, now with the reason and candidates recorded.
+
+## Measured on `incidentops-lab`
+
+Same checkout, 56 Python files, 41 modules, 1,086 call sites:
+
+| | Resolved | Cross-file | Unresolved by reason |
+|---|---|---|---|
+| Before Step 2 (2026-12-10) | 36 | 0 | (not recorded) |
+| After Step 2 (2026-12-11) | 88 | 50 | `external_import` 546, `unknown_receiver` 365, `no_definition` 85, `import_target_missing` 2, `ambiguous` 0 |
+
+Most unresolved calls are library calls (`db.execute`, `client.get`, `router.post`) and builtins (`str`, `len`, `ValueError`), which correctly have no repository target. Calls through instances of repository classes (`service.create()`) need type inference and stay `unknown_receiver` with candidates.
 
 ## Known issues and limits
 
 | Issue | Detail |
 |---|---|
-| 🐞 Path identity mismatch | `RepositoryAnalyzer` parses `file.absolute_path`, so symbols/calls carry absolute paths while `ModuleIndex` and `ImportBinding.target_file` use repo-relative paths. Relative imports and all cross-file calls fail to resolve end-to-end. Measured on `incidentops-lab` (2026-12-10): 1,086 calls, 36 resolved, all same-file. Unit tests miss it because they pass relative paths directly |
-| No canonical symbol ID | `Symbol.qualified_name` is file-local (`Class.method`), not module-qualified |
-| Duplicate module naming | `PythonProjectStructure.modules` and `ModuleIndex` compute module names independently; downstream uses only `ModuleIndex` |
-| Empty source roots → empty index | If no packages are detected, `source_roots=[]` is passed and `ModuleIndexer` indexes nothing |
+| ✅ Path identity mismatch (B1) | Fixed 2026-12-11 (Step 2): repository-relative POSIX paths everywhere. Covered by the analyzer test on `tests/fixtures/sample_repo` |
+| Duplicate module naming | `PythonProjectStructure.modules` and `ModuleIndex` compute module names independently; downstream uses only `ModuleIndex`, which is the source of truth |
+| Duplicate symbol IDs | Redefinitions in one scope share an ID (`SymbolIndex.duplicate_ids`) |
 | Not extracted | Decorators (so FastAPI route → handler links are lost; decorator calls are attributed to the enclosing scope), base classes, docstrings, return types, module-level variables, type inference for `obj.method()` |
-| Not resolved | `from pkg import submodule; submodule.f()`, re-exports via `__init__`, inheritance/`super()` |
+| Not resolved | Re-exports via `__init__`, inheritance/`super()`, calls on instances (`obj.method()`), chained calls (`select(X).where(...)`) |
 | Language support | Python only |
 | Separate grep search | `services/evidence_service.py` scans the repo independently with its own ignore list |
 
 ## Planned for the MVP
 
-From [plan.md](../../plan.md). 📋 Not implemented.
+From [plan.md](../../plan.md). 📋 Not implemented. (Step 2, identity and resolution, ✅ done 2026-12-11; described above.)
 
 | Step | Change |
 |---|---|
-| 2 | Repository-relative POSIX paths everywhere in `RepositoryAnalyzer` (fixes the path identity bug). Canonical symbol ID `<module>:<qualified_name>`. Unresolved calls keep their candidate list and a reason. Analyzer-level multi-file test |
 | 3 | Extract docstrings (module, class, function), a clean signature string, decorators, FastAPI route strings on handlers, and a `source_hash` per symbol |
 | 5 | Results written to Neo4j ([knowledge-graph.md](knowledge-graph.md#mvp-schema-decided)) |
 | 6 | LLM summaries for symbols without a useful docstring, cached by `source_hash` and marked `summary_source: "llm"` |

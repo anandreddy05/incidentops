@@ -10,6 +10,27 @@ from incidentops_api.code_intelligence.parser import (
     ParseResult,
 )
 
+# Why a call stayed unresolved. Unresolved calls are hints for agents,
+# never facts: they are not written to the graph as CALLS edges.
+REASON_AMBIGUOUS = "ambiguous"
+"""More than one definition matches; `candidates` lists them."""
+
+REASON_EXTERNAL = "external_import"
+"""The name comes from an import outside the repository (stdlib, packages)."""
+
+REASON_IMPORT_TARGET_MISSING = "import_target_missing"
+"""Imported from a repository module that does not define it as a
+function or class (re-export, variable, or a name defined elsewhere)."""
+
+REASON_UNKNOWN_RECEIVER = "unknown_receiver"
+"""Attribute call on an object whose type is unknown (`obj.method()`);
+needs type inference. `candidates` lists repository methods of that name."""
+
+REASON_NO_DEFINITION = "no_definition"
+"""No matching definition in scope: a builtin, an inherited method, a
+star import, or a dynamic name. `candidates` lists same-named repository
+symbols, if any."""
+
 
 @dataclass(frozen=True)
 class Symbol:
@@ -20,6 +41,17 @@ class Symbol:
     start_line: int
     end_line: int
     parent: str | None = None
+    module: str | None = None
+
+    @property
+    def id(self) -> str:
+        """Canonical symbol ID: `<module>:<qualified_name>`.
+
+        Files outside every source root (tests, scripts) have no module
+        name, so their symbols use the repository-relative file path
+        instead: `<file_path>:<qualified_name>`.
+        """
+        return f"{self.module or self.file_path}:{self.qualified_name}"
 
 
 @dataclass
@@ -30,6 +62,9 @@ class ResolvedCall:
     line: int
     column: int
     resolved_symbol: Symbol | None = None
+    caller_symbol: Symbol | None = None
+    candidates: list[Symbol] = field(default_factory=list)
+    unresolved_reason: str | None = None
 
     @property
     def is_resolved(self) -> bool:
@@ -40,6 +75,7 @@ class ResolvedCall:
 class SymbolIndex:
     symbols: dict[str, list[Symbol]] = field(default_factory=dict)
     symbols_by_file: dict[str, list[Symbol]] = field(default_factory=dict)
+    symbols_by_id: dict[str, list[Symbol]] = field(default_factory=dict)
 
     # Original imports extracted by Tree-sitter.
     imports_by_file: dict[str, list[ImportEntity]] = field(default_factory=dict)
@@ -54,12 +90,43 @@ class SymbolIndex:
     def add_symbol(self, symbol: Symbol) -> None:
         self.symbols.setdefault(symbol.name, []).append(symbol)
         self.symbols_by_file.setdefault(symbol.file_path, []).append(symbol)
+        self.symbols_by_id.setdefault(symbol.id, []).append(symbol)
 
     def find_by_name(self, name: str) -> list[Symbol]:
         return self.symbols.get(name, [])
 
     def find_by_file(self, file_path: str) -> list[Symbol]:
         return self.symbols_by_file.get(file_path, [])
+
+    def find_by_id(self, symbol_id: str) -> Symbol | None:
+        """Return the symbol with this ID, or None if absent or ambiguous."""
+        matches = self.symbols_by_id.get(symbol_id, [])
+        return matches[0] if len(matches) == 1 else None
+
+    @property
+    def duplicate_ids(self) -> dict[str, list[Symbol]]:
+        """IDs defined more than once (for example, conditional definitions)."""
+        return {
+            symbol_id: symbols
+            for symbol_id, symbols in self.symbols_by_id.items()
+            if len(symbols) > 1
+        }
+
+    def find_in_file(self, file_path: str, qualified_name: str) -> list[Symbol]:
+        return [
+            symbol
+            for symbol in self.find_by_file(file_path)
+            if symbol.qualified_name == qualified_name
+        ]
+
+
+@dataclass
+class _Outcome:
+    """Result of one resolution rule: matching candidates, and the reason
+    to report if there are none."""
+
+    candidates: list[Symbol]
+    reason: str = REASON_NO_DEFINITION
 
 
 class SymbolResolver:
@@ -75,9 +142,15 @@ class SymbolResolver:
 
         # Step 1: Register all declarations.
         for result in parse_results:
+            module = (
+                module_index.find_by_file(result.file_path)
+                if module_index is not None
+                else None
+            )
+            module_name = module.name if module is not None else None
+
             for entity in result.entities:
-                symbol = self._create_symbol(entity)
-                index.add_symbol(symbol)
+                index.add_symbol(self._create_symbol(entity, module_name))
 
             index.imports_by_file[result.file_path] = result.imports
 
@@ -92,18 +165,12 @@ class SymbolResolver:
         # have been registered.
         for result in parse_results:
             for call in result.calls:
-                resolved = self._resolve_call(
-                    call=call,
-                    index=index,
-                )
-                index.resolved_calls.append(resolved)
+                index.resolved_calls.append(self._resolve_call(call, index))
 
         return index
 
-    def _create_symbol(
-        self,
-        entity: CodeEntity,
-    ) -> Symbol:
+    @staticmethod
+    def _create_symbol(entity: CodeEntity, module: str | None) -> Symbol:
         qualified_name = (
             f"{entity.parent}.{entity.name}" if entity.parent else entity.name
         )
@@ -116,108 +183,240 @@ class SymbolResolver:
             start_line=entity.start_line,
             end_line=entity.end_line,
             parent=entity.parent,
+            module=module,
         )
 
-    def _resolve_instance_method(
+    # ------------------------------------------------------------------
+    # Entry point
+    # ------------------------------------------------------------------
+
+    def _resolve_call(self, call: FunctionCall, index: SymbolIndex) -> ResolvedCall:
+        caller_symbol = None
+        if call.caller:
+            callers = index.find_in_file(call.file_path, call.caller)
+            caller_symbol = callers[0] if len(callers) == 1 else None
+
+        outcome = self._find_candidates(call, caller_symbol, index)
+
+        # Deduplicate while preserving order.
+        candidates = list(dict.fromkeys(outcome.candidates))
+        resolved = candidates[0] if len(candidates) == 1 else None
+
+        if resolved is not None:
+            reason = None
+            candidates = []
+        elif len(candidates) > 1:
+            reason = REASON_AMBIGUOUS
+        else:
+            reason = outcome.reason
+            candidates = self._hints(call, index) if reason != REASON_EXTERNAL else []
+
+        return ResolvedCall(
+            caller=call.caller,
+            callee=call.callee,
+            file_path=call.file_path,
+            line=call.line,
+            column=call.column,
+            resolved_symbol=resolved,
+            caller_symbol=caller_symbol,
+            candidates=candidates,
+            unresolved_reason=reason,
+        )
+
+    def _find_candidates(
         self,
         call: FunctionCall,
+        caller_symbol: Symbol | None,
         index: SymbolIndex,
-    ) -> Symbol | None:
-        if not call.caller or not call.callee.startswith("self."):
-            return None
+    ) -> _Outcome:
+        callee = call.callee
 
-        caller_candidates = [
-            symbol
-            for symbol in index.find_by_file(call.file_path)
-            if symbol.qualified_name == call.caller and symbol.entity_type == "method"
-        ]
+        # Rule 1: instance method calls, `self.method()`.
+        if callee.startswith("self."):
+            return self._instance_method(call, caller_symbol, index)
 
-        if len(caller_candidates) != 1:
-            return None
+        if "." in callee:
+            # Rule 2: class-qualified calls within the file, `Class.method()`.
+            outcome = self._class_method(call, caller_symbol, index)
+            if outcome is not None:
+                return outcome
 
-        caller_symbol = caller_candidates[0]
+            # Rule 3: calls through an import, `module.func()` or
+            # `ImportedClass.method()`.
+            return self._imported_attribute(call, index)
 
-        if not caller_symbol.parent:
-            return None
+        # Rule 4: bare names bound by `from module import name`.
+        outcome = self._imported_name(call, index)
+        if outcome is not None:
+            return outcome
 
+        # Rule 5: bare names defined in the same file (lexical scoping).
+        lexical = self._lexical_definition(call, index)
+        if lexical:
+            return _Outcome(lexical)
+
+        if self._is_external_name(call.file_path, callee, index):
+            return _Outcome([], REASON_EXTERNAL)
+
+        return _Outcome([], REASON_NO_DEFINITION)
+
+    # ------------------------------------------------------------------
+    # Rules
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _instance_method(
+        call: FunctionCall,
+        caller_symbol: Symbol | None,
+        index: SymbolIndex,
+    ) -> _Outcome:
         method_name = call.callee.removeprefix("self.")
 
-        candidates = [
-            symbol
-            for symbol in index.find_by_name(method_name)
-            if symbol.file_path == call.file_path
-            and symbol.entity_type == "method"
-            and symbol.parent == caller_symbol.parent
-        ]
+        # `self.repo.save()`: the attribute's type is unknown.
+        if "." in method_name:
+            return _Outcome([], REASON_UNKNOWN_RECEIVER)
 
-        return candidates[0] if len(candidates) == 1 else None
+        if (
+            caller_symbol is None
+            or caller_symbol.entity_type != "method"
+            or not caller_symbol.parent
+        ):
+            return _Outcome([], REASON_NO_DEFINITION)
 
-    def _resolve_class_method(
-        self,
+        return _Outcome(
+            index.find_in_file(call.file_path, f"{caller_symbol.parent}.{method_name}")
+        )
+
+    @staticmethod
+    def _class_method(
         call: FunctionCall,
+        caller_symbol: Symbol | None,
         index: SymbolIndex,
-    ) -> Symbol | None:
-        if "." not in call.callee:
-            return None
+    ) -> _Outcome | None:
+        """`Class.method()` for a class defined in the same file.
 
+        Also allows a class path relative to the caller's enclosing class.
+        Returns None when no unique class matches, so later rules apply.
+        """
         class_path, method_name = call.callee.rsplit(".", 1)
+        class_paths = [class_path]
 
-        # Find classes in the current file whose qualified name
-        # matches the class path.
-        class_candidates = [
-            symbol
-            for symbol in index.find_by_file(call.file_path)
-            if symbol.entity_type == "class" and symbol.qualified_name == class_path
-        ]
+        if (
+            caller_symbol is not None
+            and caller_symbol.entity_type == "method"
+            and caller_symbol.parent
+        ):
+            class_paths.append(f"{caller_symbol.parent}.{class_path}")
 
-        # If called from inside a class, also allow a class name
-        # relative to the caller's enclosing class.
-        if call.caller:
-            caller_candidates = [
+        classes = list(
+            dict.fromkeys(
                 symbol
-                for symbol in index.find_by_file(call.file_path)
-                if symbol.qualified_name == call.caller
-            ]
+                for path in class_paths
+                for symbol in index.find_in_file(call.file_path, path)
+                if symbol.entity_type == "class"
+            )
+        )
 
-            if len(caller_candidates) == 1:
-                caller = caller_candidates[0]
-
-                if caller.entity_type == "method" and caller.parent:
-                    relative_class_path = f"{caller.parent}.{class_path}"
-
-                    relative_candidates = [
-                        symbol
-                        for symbol in index.find_by_file(call.file_path)
-                        if symbol.entity_type == "class"
-                        and symbol.qualified_name == relative_class_path
-                    ]
-
-                    class_candidates.extend(relative_candidates)
-
-        # Deduplicate candidates while preserving ambiguity.
-        class_candidates = list(dict.fromkeys(class_candidates))
-
-        if len(class_candidates) != 1:
+        if len(classes) != 1:
             return None
-
-        target_class = class_candidates[0]
 
         methods = [
             symbol
-            for symbol in index.find_by_file(call.file_path)
+            for symbol in index.find_in_file(
+                call.file_path, f"{classes[0].qualified_name}.{method_name}"
+            )
             if symbol.entity_type == "method"
-            and symbol.name == method_name
-            and symbol.parent == target_class.qualified_name
         ]
 
-        return methods[0] if len(methods) == 1 else None
+        return _Outcome(methods) if methods else None
 
-    def _resolve_lexical_function(
-        self,
-        call: FunctionCall,
-        index: SymbolIndex,
-    ) -> Symbol | None:
-        """Resolve a bare-name call to a function in the same file.
+    def _imported_attribute(self, call: FunctionCall, index: SymbolIndex) -> _Outcome:
+        bindings = index.import_bindings_by_file.get(call.file_path, [])
+        callee = call.callee
+        head = callee.split(".", 1)[0]
+
+        matches: list[tuple[ImportBinding, str]] = []
+        for binding in bindings:
+            if binding.is_module_import:
+                prefix = self._module_call_prefix(binding)
+                if callee.startswith(prefix + "."):
+                    matches.append((binding, callee[len(prefix) + 1 :]))
+            elif binding.local_name == head:
+                # `from module import Class` then `Class.method()`.
+                remainder = callee[len(head) + 1 :]
+                matches.append((binding, f"{binding.imported_name}.{remainder}"))
+
+        # Prefer the longest matching module prefix (`a.b` over `a`).
+        if len(matches) > 1:
+            shortest = min(len(remainder) for _, remainder in matches)
+            matches = [m for m in matches if len(m[1]) == shortest]
+
+        if not matches:
+            if self._is_external_name(call.file_path, head, index):
+                return _Outcome([], REASON_EXTERNAL)
+            return _Outcome([], REASON_UNKNOWN_RECEIVER)
+
+        candidates = [
+            symbol
+            for binding, qualified_name in matches
+            for symbol in index.find_in_file(binding.target_file, qualified_name)
+        ]
+
+        if candidates:
+            return _Outcome(candidates)
+
+        for binding, qualified_name in matches:
+            receiver = qualified_name.rpartition(".")[0]
+            if not receiver:
+                # `module.f()` where the module does not define `f`.
+                return _Outcome([], REASON_IMPORT_TARGET_MISSING)
+            if index.find_in_file(binding.target_file, receiver):
+                # A known class without that method: probably inherited.
+                return _Outcome([], REASON_NO_DEFINITION)
+
+        # `module.obj.method()` or `imported_obj.method()`: unknown type.
+        return _Outcome([], REASON_UNKNOWN_RECEIVER)
+
+    @staticmethod
+    def _module_call_prefix(binding: ImportBinding) -> str:
+        """The text a call through this module binding starts with.
+
+        `import a.b.c` binds `a`, but `a` itself is the package, so only
+        `a.b.c.f()` reaches a.b.c. With an alias (`import a.b as ab`, or
+        `from a import b`) calls are written `ab.f()` / `b.f()`.
+        """
+        first_segment = binding.imported_name.split(".")[0]
+        if "." in binding.imported_name and binding.local_name == first_segment:
+            return binding.imported_name
+        return binding.local_name
+
+    @staticmethod
+    def _imported_name(call: FunctionCall, index: SymbolIndex) -> _Outcome | None:
+        bindings = [
+            binding
+            for binding in index.import_bindings_by_file.get(call.file_path, [])
+            if binding.local_name == call.callee and not binding.is_module_import
+        ]
+
+        if not bindings:
+            return None
+
+        candidates = [
+            symbol
+            for binding in bindings
+            for symbol in index.find_in_file(binding.target_file, binding.imported_name)
+        ]
+
+        if len(bindings) > 1 and len(candidates) == 1:
+            # The name is imported more than once: which import wins depends
+            # on control flow, so do not guess.
+            return _Outcome([], REASON_AMBIGUOUS)
+
+        return _Outcome(candidates, REASON_IMPORT_TARGET_MISSING)
+
+    @staticmethod
+    def _lexical_definition(call: FunctionCall, index: SymbolIndex) -> list[Symbol]:
+        """Resolve a bare-name call to a function or class in the same file.
 
         Follows Python's lexical scoping: search the caller's own scope,
         then each enclosing function scope outward, then module level.
@@ -231,10 +430,11 @@ class SymbolResolver:
             for symbol in file_symbols
             if symbol.entity_type == "class"
         }
-        functions = [
+        definitions = [
             symbol
-            for symbol in index.find_by_name(call.callee)
-            if symbol.file_path == call.file_path and symbol.entity_type == "function"
+            for symbol in file_symbols
+            if symbol.name == call.callee
+            and symbol.entity_type in ("function", "class")
         ]
 
         scopes: list[str | None] = []
@@ -246,119 +446,44 @@ class SymbolResolver:
         scopes.append(None)
 
         for scope in scopes:
-            candidates = [symbol for symbol in functions if symbol.parent == scope]
+            candidates = [symbol for symbol in definitions if symbol.parent == scope]
             if candidates:
-                return candidates[0] if len(candidates) == 1 else None
+                return candidates
 
-        return None
+        return []
 
-    def _resolve_call(
-        self,
-        call: FunctionCall,
-        index: SymbolIndex,
-    ) -> ResolvedCall:
-        resolved_symbol = None
+    @staticmethod
+    def _is_external_name(file_path: str, name: str, index: SymbolIndex) -> bool:
+        """Whether `name` is bound in this file by an import that did not
+        resolve to a repository module."""
+        resolved_names = {
+            binding.local_name
+            for binding in index.import_bindings_by_file.get(file_path, [])
+        }
 
-        # Case 0: Instance method calls.
-        if call.callee.startswith("self."):
-            resolved_symbol = self._resolve_instance_method(
-                call=call,
-                index=index,
-            )
+        for import_entity in index.imports_by_file.get(file_path, []):
+            for imported in import_entity.imported_names:
+                if import_entity.module:
+                    local_name = imported.alias or imported.name
+                else:
+                    local_name = imported.alias or imported.name.split(".")[0]
 
-            return ResolvedCall(
-                caller=call.caller,
-                callee=call.callee,
-                file_path=call.file_path,
-                line=call.line,
-                column=call.column,
-                resolved_symbol=resolved_symbol,
-            )
+                if local_name == name and name not in resolved_names:
+                    return True
 
-        # Case 0.5: Class-qualified method calls.
-        if "." in call.callee:
-            resolved_symbol = self._resolve_class_method(
-                call=call,
-                index=index,
-            )
+        return False
 
-            if resolved_symbol is not None:
-                return ResolvedCall(
-                    caller=call.caller,
-                    callee=call.callee,
-                    file_path=call.file_path,
-                    line=call.line,
-                    column=call.column,
-                    resolved_symbol=resolved_symbol,
-                )
+    @staticmethod
+    def _hints(call: FunctionCall, index: SymbolIndex) -> list[Symbol]:
+        """Same-named repository symbols that might be the target.
 
-        import_bindings = index.import_bindings_by_file.get(
-            call.file_path,
-            [],
-        )
+        Recorded on unresolved calls as hints for agents, never as facts.
+        """
+        name = call.callee.rsplit(".", 1)[-1]
+        attribute_call = "." in call.callee
 
-        matching_bindings = []
-
-        # Case 1: Module-qualified calls.
-        # Examples:
-        # orders.create_order()
-        # app.services.orders.create_order()
-        if "." in call.callee:
-            for binding in import_bindings:
-                if not binding.is_module_import:
-                    continue
-
-                prefix = binding.local_name + "."
-
-                if not call.callee.startswith(prefix):
-                    continue
-
-                matching_bindings.append(binding)
-
-            if len(matching_bindings) == 1:
-                binding = matching_bindings[0]
-
-                imported_suffix = call.callee.rsplit(".", 1)[-1]
-
-                candidates = [
-                    symbol
-                    for symbol in index.find_by_name(imported_suffix)
-                    if symbol.file_path == binding.target_file
-                ]
-
-                if len(candidates) == 1:
-                    resolved_symbol = candidates[0]
-
-        # Case 2: Direct or aliased symbol imports.
-        # Example: create() -> create_order()
-        else:
-            matching_bindings = [
-                binding
-                for binding in import_bindings
-                if binding.local_name == call.callee and not binding.is_module_import
-            ]
-
-            if len(matching_bindings) == 1:
-                binding = matching_bindings[0]
-
-                candidates = [
-                    symbol
-                    for symbol in index.find_by_name(binding.imported_name)
-                    if symbol.file_path == binding.target_file
-                ]
-
-                if len(candidates) == 1:
-                    resolved_symbol = candidates[0]
-
-        # Case 3: Same-file declaration fallback.
-        if not matching_bindings and "." not in call.callee:
-            resolved_symbol = self._resolve_lexical_function(call, index)
-
-        return ResolvedCall(
-            caller=call.caller,
-            callee=call.callee,
-            file_path=call.file_path,
-            line=call.line,
-            column=call.column,
-            resolved_symbol=resolved_symbol,
-        )
+        return [
+            symbol
+            for symbol in index.find_by_name(name)
+            if (symbol.entity_type == "method") == attribute_call
+        ]

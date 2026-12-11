@@ -39,6 +39,8 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
+# tests/fixtures holds sample repositories that are parsed, never run.
+norecursedirs = ["fixtures", ".*", "__pycache__"]
 markers = [
     "neo4j: needs a running Neo4j (uses the real connection instead of the unavailable stub)",
     "live: calls the live LLM provider and costs money; skipped unless pytest runs with --live",

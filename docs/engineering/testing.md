@@ -24,7 +24,7 @@ uv run ruff format --check src tests   # formatting check
 | `test_modules.py` | 8 | no | `ModuleIndexer` |
 | `test_structure_detector.py` | 6 | no | source roots, packages |
 | `test_repository_scanner.py` | 6 | no | `RepositoryScanner` |
-| `test_analyzer.py` | 5 | no | `RepositoryAnalyzer` (does **not** assert call resolution) |
+| `test_analyzer.py` | 27 | no | `RepositoryAnalyzer`: source roots, and end-to-end call resolution on `tests/fixtures/sample_repo` (relative paths, canonical IDs, cross-file calls, unresolved reasons/candidates) |
 | `test_evidence_service.py` | 4 | no | grep search (monkeypatched settings) |
 | `test_incidents_api.py` | 7 | no | incidents and events API |
 | `test_investigations.py` | 4 | no | investigation API (source search stubbed) |
@@ -41,14 +41,14 @@ API tests build an in-memory **SQLite** engine (`StaticPool`), run `Base.metadat
 
 ## Known test gaps
 
-- No end-to-end analyzer test on a multi-file repository with cross-file calls. This is how the path identity bug went unnoticed.
 - No tests for Neo4j, the LangGraph agent or the tools.
 
 Conventions: the suite never needs Docker (done in Step 0). Live LLM tests are marked `live` and skipped unless `--live` is given (Step 1). Planned: Neo4j integration tests are marked `neo4j` and skipped when Neo4j is unreachable (Step 5); agent tests use a fake chat model.
 
 ## Writing tests
 
-- Code-intelligence tests: build fixture repos under `tmp_path` with small helper functions (see `create_file` in `test_analyzer.py`); parse sources via `PythonParser().parse_source(bytes, file_path)`.
+- Code-intelligence tests: build small fixture repos under `tmp_path` with helper functions (see `create_file` in `test_analyzer.py`); parse sources via `PythonParser().parse_source(bytes, file_path)`. Always add an end-to-end case through `RepositoryAnalyzer` too: unit tests that pass relative paths directly hid the path identity bug (B1).
+- `tests/fixtures/sample_repo/` is a static multi-file repository (absolute, relative, aliased and submodule imports; cross-file and unresolvable calls) for analyzer tests and later graph-ingestion tests. pytest does not collect `tests/fixtures` (`norecursedirs`).
 - Service tests: monkeypatch the module-level `get_settings` (see `test_evidence_service.py`).
 - API tests: reuse the `client` fixture pattern. Stub external lookups such as `search_source_code` with `monkeypatch` (see `test_investigations.py`).
 - Assert behaviour, not just absence of errors. Every resolver test must assert the resolved or unresolved outcome.

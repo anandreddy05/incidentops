@@ -53,10 +53,10 @@ The symbol ID without the `<repo>:` prefix (`<module>:<qualified_name>`) is the 
 
 ### Decisions
 
-1. **Identity:** repository-relative POSIX paths and module-qualified names (fixes B1, plan Step 2).
+1. **Identity:** repository-relative POSIX paths and module-qualified names (fixes B1, plan Step 2; ✅ implemented in the analyzer as `Symbol.id`). Files outside source roots use `<file path>:<qualified_name>`. Redefinitions in one scope produce duplicate IDs (`SymbolIndex.duplicate_ids`); the Step 5 writer must handle them before the uniqueness constraint ([code-intelligence.md](code-intelligence.md#symbol-identity)).
 2. **Revisions:** one snapshot per repository (HEAD). Re-ingest deletes and rewrites the repository's subgraph in one transaction, so it is idempotent. Revision-aware graphs: Later.
 3. **Provenance:** properties on relationships (`source`, `line`, `confidence`). Every MVP edge is `source: "static"` (from Tree-sitter).
-4. **Ambiguity:** unresolved or multi-candidate calls are **not** written as `CALLS` edges. The agent falls back to `grep_repository` for those.
+4. **Ambiguity:** unresolved or multi-candidate calls are **not** written as `CALLS` edges. The analyzer keeps their `unresolved_reason` and `candidates` as hints; the agent falls back to `grep_repository` for those.
 5. **Runtime links:** incidents and events stay in Postgres. Investigation evidence stores canonical symbol IDs; incidents are not mirrored into Neo4j.
 6. **Semantic layer:** summaries are node properties with `summary_source: "docstring" | "llm"` and the `source_hash` they were made from. A summary is regenerated only when `source_hash` changes. No embeddings in the MVP: a Neo4j **full-text index** over `name`, `docstring` and `summary` serves `search_symbols`. The Neo4j vector index is the next step only if evals show search misses.
 

@@ -12,9 +12,9 @@ Maps README capabilities ([requirements](requirements.md) IDs) to the code as of
 | CI-2 | Packages, source roots, module names | ✅ | `structure_detector.py`, `modules.py` (two overlapping implementations) |
 | CI-2 | Non-Python languages | 📋 | Scanner accepts many extensions; only Python is parsed |
 | CI-3 | Imports and call sites extracted | ✅ | `parser.py` |
-| CI-4 | Import resolution | ⚠️ | `imports.py` `ImportResolver`; works in unit tests |
-| CI-4 | Cross-file call resolution | 🐞 | Broken in the end-to-end `RepositoryAnalyzer` (path identity bug) |
-| CI-4 | Explicit ambiguity / confidence | 📋 | Ambiguous calls become unresolved; candidates are discarded |
+| CI-4 | Import resolution | ✅ | `imports.py` `ImportResolver`: absolute, relative, aliased and `from pkg import submodule`. Re-exports via `__init__` not followed |
+| CI-4 | Cross-file call resolution | ✅ | `RepositoryAnalyzer` + `symbols.py`; canonical symbol ID `<module>:<qualified_name>`. Lab: 88 of 1,086 calls resolved, 50 cross-file. No type inference for `obj.method()` |
+| CI-4 | Explicit ambiguity / confidence | ⚠️ | Unresolved calls keep `unresolved_reason` and `candidates` (hints, not facts). No confidence scores |
 | CI-5 | Persist to knowledge graph | 📋 | Nothing is written to Neo4j |
 | CI-6 | Symbol search / source retrieval API | 📋 | No code-intelligence routes; `RepositoryAnalyzer` is only called by tests |
 | CI-6 | Text search over source | ⚠️ | `services/evidence_service.py` substring grep over `.py` files |

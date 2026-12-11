@@ -60,11 +60,28 @@ class ImportResolver:
 
                 target_module = module_index.find_by_name(module_name)
 
-                if target_module is None:
-                    continue
-
                 for imported in import_entity.imported_names:
                     if imported.name == "*":
+                        continue
+
+                    # `from pkg import submodule` binds a module, not a symbol.
+                    submodule = module_index.find_by_name(
+                        f"{module_name}.{imported.name}"
+                    )
+
+                    if submodule is not None:
+                        bindings.append(
+                            ImportBinding(
+                                local_name=imported.alias or imported.name,
+                                imported_name=submodule.name,
+                                module_name=submodule.name,
+                                target_file=submodule.file_path,
+                                is_module_import=True,
+                            )
+                        )
+                        continue
+
+                    if target_module is None:
                         continue
 
                     bindings.append(

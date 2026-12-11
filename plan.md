@@ -84,17 +84,19 @@ Milestone A alone is a complete resume project. Do not start B until A is demoab
 
 **Verified 2026-12-11:** `uv run pytest tests/test_llm.py --live -v -s` against `sarvam-105b`: tool call returned with correct args (129 in / 180 out tokens), tool-result round trip answered (200 / 187), `with_structured_output` parsed a Pydantic report classifying a refused Postgres connection as `infrastructure`, confidence 0.9 (179 / 72). All three work, so no fallback provider is needed. Prices default to 0 (cost not tracked) until set in `.env`.
 
-### Step 2: Fix cross-file resolution ⬜
+### Step 2: Fix cross-file resolution ✅
 
 **Goal:** a correct code graph is possible (B1).
 
-- [ ] Use repository-relative POSIX paths everywhere in `RepositoryAnalyzer` (symbols, calls, module index, bindings).
-- [ ] Canonical symbol ID: `<module>:<qualified_name>` (for example `incidentops_lab_api.services.orders:OrderService.create`).
-- [ ] Keep candidate lists and a reason for unresolved calls (not stored as facts).
-- [ ] Add an analyzer-level test on a multi-file fixture repo with relative imports and cross-file calls.
-- [ ] Run on `incidentops-lab`; record resolved / total calls before and after.
+- [x] Use repository-relative POSIX paths everywhere in `RepositoryAnalyzer` (symbols, calls, module index, bindings).
+- [x] Canonical symbol ID: `<module>:<qualified_name>` (for example `incidentops_lab_api.services.orders:OrderService.create`).
+- [x] Keep candidate lists and a reason for unresolved calls (not stored as facts).
+- [x] Add an analyzer-level test on a multi-file fixture repo with relative imports and cross-file calls.
+- [x] Run on `incidentops-lab`; record resolved / total calls before and after.
 
 **Done when:** the fixture test passes and the lab run resolves cross-file calls (number recorded in [project-status.md](docs/project-status.md)).
+
+**Verified 2026-12-11:** `tests/fixtures/sample_repo` analyzer tests pass (27 in `test_analyzer.py`; full suite 126 passed, 2 skipped; ruff clean). On `incidentops-lab` (same checkout): 1,086 calls, resolved 36 → 88, cross-file 0 → 50. Unresolved by reason: `external_import` 546, `unknown_receiver` 365, `no_definition` 85, `import_target_missing` 2, `ambiguous` 0. Lab `git status` unchanged by the run. Also added: `from pkg import submodule` bindings, `Class.method()` through a from-import, and a repository-root fallback when no source root is detected (half of B10).
 
 ### Step 3: Richer extraction for tiered reading ⬜
 
