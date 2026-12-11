@@ -1,3 +1,9 @@
+"""Case-insensitive text search over the target repository's Python files.
+
+Used by the rule-based investigation and by the agent's ``search_repository``
+tool. Read-only.
+"""
+
 from incidentops_api.core.config import get_settings
 
 ALLOWED_SUFFIXES = {".py"}
@@ -14,7 +20,20 @@ def search_source_code(
     query: str,
     max_results: int = 10,
 ) -> list[dict]:
-    """Search configured repository source files for a text query."""
+    """Search configured repository source files for a text query.
+
+    Matches the trimmed ``query`` as a case-insensitive substring of single
+    lines in ``.py`` files under ``EVIDENCE_REPO_PATH``. Skips files under
+    :data:`IGNORED_DIRS`, files whose resolved path leaves the repository
+    (symlinks) and unreadable files; bytes that are not UTF-8 are dropped.
+
+    Returns:
+        Up to ``max_results`` dicts ``{file, line, snippet}``: ``file`` is
+        repository-relative POSIX, ``line`` 1-based and ``snippet`` the
+        stripped line, cut to 300 characters. Files are visited in file-system
+        order, not sorted. Empty when the path is unset or not a directory, or
+        the query is blank.
+    """
 
     settings = get_settings()
     repo_path = settings.evidence_repo_path

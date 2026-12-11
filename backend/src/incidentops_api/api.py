@@ -1,3 +1,11 @@
+"""HTTP API under ``/api/v1``: incidents, telemetry intake, investigations and
+repository ingestion.
+
+Handlers are synchronous, so FastAPI runs them in its thread pool, except
+``ingest_repository``, which needs the async Neo4j driver. Each request gets
+its own session from :func:`get_db` and commits explicitly.
+"""
+
 import uuid
 from typing import Annotated
 
@@ -52,6 +60,9 @@ def create_incident(
     incident_data: IncidentCreate,
     db: Annotated[Session, Depends(get_db)],
 ) -> Incident:
+    """Create an incident manually. It has no fingerprint, so telemetry is never
+    grouped into it.
+    """
     incident = Incident(**incident_data.model_dump())
     db.add(incident)
     db.commit()
@@ -68,6 +79,11 @@ def list_incidents(
     severity: str | None = None,
     service: str | None = None,
 ) -> list[Incident]:
+    """List incidents, newest first, with optional exact-match filters.
+
+    ``service`` filters on ``source``, which holds the service name for
+    incidents created from telemetry.
+    """
     statement = select(Incident)
 
     if status_filter:
@@ -91,6 +107,7 @@ def get_incident(
     incident_id: uuid.UUID,
     db: Annotated[Session, Depends(get_db)],
 ) -> Incident:
+    """Return one incident; ``404`` if it does not exist."""
     incident = db.get(Incident, incident_id)
 
     if incident is None:
@@ -108,6 +125,11 @@ def update_incident(
     incident_data: IncidentUpdate,
     db: Annotated[Session, Depends(get_db)],
 ) -> Incident:
+    """Change an incident's status; ``404`` if it does not exist.
+
+    Once an incident is ``resolved`` or ``closed``, matching telemetry opens a
+    new incident instead of joining it.
+    """
     incident = db.get(Incident, incident_id)
 
     if incident is None:
@@ -136,6 +158,17 @@ def ingest_event(
     event_data: TelemetryEventCreate,
     db: Annotated[Session, Depends(get_db)],
 ) -> TelemetryEvent:
+    """Store a telemetry event and, for server errors, group it into an incident.
+
+    Stack frames in ``attributes`` are first normalized to repository-relative
+    paths (see :mod:`incidentops_api.services.telemetry_service`). When
+    ``attributes.status_code`` is an integer from 500 to 599, the event joins the
+    newest ``open`` or ``investigating`` incident with the same fingerprint,
+    whose ``event_count`` goes up by one and whose description is rebuilt from
+    this event. Without such an incident a new ``high`` severity one is created.
+    Other events are stored without an incident. The event and the incident are
+    committed together.
+    """
     attributes = normalize_event_attributes(
         event_data.attributes,
         get_settings().evidence_repo_path,
@@ -216,6 +249,9 @@ def get_incident_events(
     limit: int = 20,
     offset: int = 0,
 ) -> list[TelemetryEvent]:
+    """List an incident's events, most recently received first; ``404`` if the
+    incident does not exist.
+    """
     incident = db.get(Incident, incident_id)
 
     if incident is None:
@@ -244,6 +280,10 @@ def create_investigation(
     incident_id: uuid.UUID,
     db: Annotated[Session, Depends(get_db)],
 ) -> Investigation:
+    """Create a ``pending`` investigation for an incident; ``404`` if the incident
+    does not exist. It runs only when ``POST /investigations/{id}/run`` is
+    called.
+    """
     incident = db.get(Incident, incident_id)
 
     if incident is None:
@@ -273,6 +313,9 @@ def list_investigations(
     incident_id: uuid.UUID,
     db: Annotated[Session, Depends(get_db)],
 ) -> list[Investigation]:
+    """List an incident's investigations, newest first; ``404`` if the incident
+    does not exist.
+    """
     incident = db.get(Incident, incident_id)
 
     if incident is None:
@@ -298,6 +341,11 @@ def start_investigation(
     investigation_id: uuid.UUID,
     db: Annotated[Session, Depends(get_db)],
 ) -> Investigation:
+    """Run a pending investigation synchronously and return the result.
+
+    ``404`` if the investigation or its incident does not exist, ``409`` if the
+    investigation is not ``pending``.
+    """
     try:
         return run_investigation(db, investigation_id)
     except LookupError as exc:
@@ -324,7 +372,12 @@ async def ingest_repository(
 ) -> RepositoryIngestion:
     """Analyze the configured target repository (`EVIDENCE_REPO_PATH`) and
     replace its subgraph in Neo4j, in the background. The path comes only
-    from settings, never from the request."""
+    from settings, never from the request.
+
+    Responds ``202`` with the ``pending`` run; poll
+    ``GET /repositories/ingestions/{id}`` for its outcome. ``503`` when the
+    path is not configured or Neo4j is unavailable. The repository is only
+    read."""
     repository_path = get_settings().evidence_repo_path
 
     if repository_path is None or not repository_path.is_dir():
@@ -340,6 +393,7 @@ async def ingest_repository(
         )
 
     def create() -> RepositoryIngestion:
+        """Insert the pending ingestion row. Blocking; runs in the thread pool."""
         ingestion = RepositoryIngestion(
             repository=repository_name(repository_path),
             repository_path=str(repository_path.resolve()),
@@ -372,6 +426,7 @@ def get_ingestion(
     ingestion_id: uuid.UUID,
     db: Annotated[Session, Depends(get_db)],
 ) -> RepositoryIngestion:
+    """Return the status and stats of one ingestion run; ``404`` if unknown."""
     ingestion = db.get(RepositoryIngestion, ingestion_id)
 
     if ingestion is None:

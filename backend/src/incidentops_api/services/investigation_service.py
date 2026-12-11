@@ -1,3 +1,10 @@
+"""Rule-based investigation, run by ``POST /api/v1/investigations/{id}/run``.
+
+Reports symptoms found in an incident's telemetry plus text matches in the
+target repository. Uses no LLM and no knowledge graph, and never names a
+root cause.
+"""
+
 import uuid
 from datetime import UTC, datetime
 
@@ -9,6 +16,7 @@ from incidentops_api.services.evidence_service import search_source_code
 
 
 def serialize_event(event: TelemetryEvent) -> dict:
+    """JSON-safe view of an event, embedded as evidence in findings."""
     return {
         "event_id": str(event.id),
         "event_type": event.event_type,
@@ -26,6 +34,33 @@ def run_investigation(
     db: Session,
     investigation_id: uuid.UUID,
 ) -> Investigation:
+    """Run a pending investigation synchronously and store its findings.
+
+    Findings, in order:
+
+    - ``missing_telemetry`` when the incident has no events, otherwise
+      ``event_summary`` listing every event;
+    - one ``http_5xx`` per (route, status code) pair among events whose integer
+      ``status_code`` is 500 or more;
+    - ``source_code_evidence`` when the text search finds matches for the
+      incident title, event messages or event routes (at most 5 per query and
+      20 in total, without duplicates).
+
+    Everything is committed once at the end, with status ``completed`` and
+    ``root_cause`` left ``None``. If anything fails before that commit, nothing
+    is stored and the investigation stays ``pending``.
+
+    Args:
+        db: Session to load the investigation with and commit in.
+        investigation_id: ID of the investigation to run.
+
+    Returns:
+        The refreshed, completed investigation.
+
+    Raises:
+        LookupError: The investigation or its incident does not exist.
+        ValueError: The investigation is not ``pending``; each runs once.
+    """
     investigation = db.get(Investigation, investigation_id)
 
     if investigation is None:

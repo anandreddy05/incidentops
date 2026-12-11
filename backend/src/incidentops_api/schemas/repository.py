@@ -1,3 +1,5 @@
+"""Response body for repository ingestion runs."""
+
 import uuid
 from datetime import datetime
 from typing import Literal
@@ -8,6 +10,13 @@ IngestionStatus = Literal["pending", "running", "completed", "failed"]
 
 
 class RepositoryIngestionResponse(BaseModel):
+    """Status of one ingestion run.
+
+    Once completed, ``stats`` holds the node and relationship counts read back
+    from Neo4j, ``shadowed_definitions``, and under ``expected`` the counts the
+    builder produced, for comparison.
+    """
+
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID

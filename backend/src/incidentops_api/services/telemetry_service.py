@@ -18,10 +18,14 @@ LIBRARY_MARKERS = ("site-packages", "dist-packages", ".venv", "venv")
 
 
 def _to_posix(path: str) -> str:
+    """Use forward slashes, so Windows paths compare like POSIX ones."""
     return path.replace("\\", "/")
 
 
 def _is_library_path(posix_path: str) -> bool:
+    """Whether the path is interpreter or third-party code: a pseudo-file such as
+    ``<frozen runpy>``, or a path through a :data:`LIBRARY_MARKERS` directory.
+    """
     if posix_path.startswith("<"):  # <frozen runpy>, <string>
         return True
     parts = posix_path.split("/")

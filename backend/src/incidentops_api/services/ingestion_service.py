@@ -39,6 +39,11 @@ def repository_name(path: Path) -> str:
 
 
 def read_commit_sha(path: Path) -> str | None:
+    """SHA of the checkout's ``HEAD`` commit.
+
+    ``None`` when ``git`` is missing, the path is not a repository, or the
+    command takes longer than 10 seconds.
+    """
     try:
         completed = subprocess.run(
             ["git", "-C", str(path), "rev-parse", "HEAD"],
@@ -57,6 +62,15 @@ def _update(
     ingestion_id: uuid.UUID,
     **values: object,
 ) -> None:
+    """Set columns on an ingestion row and commit, in a session of its own.
+
+    Blocking; called through ``run_in_threadpool``. Each update commits on its
+    own so that ``GET /repositories/ingestions/{id}`` sees progress while the run
+    continues.
+
+    Raises:
+        LookupError: The row does not exist.
+    """
     with session_factory() as db:
         ingestion = db.get(RepositoryIngestion, ingestion_id)
         if ingestion is None:
@@ -67,6 +81,10 @@ def _update(
 
 
 def _analyze(path: Path, repository: str):
+    """Analyze the repository and map the result to graph rows.
+
+    Blocking and CPU/disk bound; called in a worker thread.
+    """
     commit_sha = read_commit_sha(path)
     analysis = RepositoryAnalyzer().analyze(path)
     return build_graph(analysis, repository, commit_sha=commit_sha)

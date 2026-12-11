@@ -1,3 +1,9 @@
+"""PostgreSQL models: the operational store.
+
+Timestamps are timezone-aware. Schema changes go through Alembic migrations
+in ``backend/migrations``; see docs/architecture/data-model.md.
+"""
+
 import uuid
 from datetime import datetime
 
@@ -19,6 +25,16 @@ from incidentops_api.db.base import Base
 
 
 class Incident(Base):
+    """A problem worth investigating, created manually or from 5xx telemetry.
+
+    Telemetry events with the same ``fingerprint`` (see
+    :func:`~incidentops_api.services.telemetry_service.compute_fingerprint`) join
+    the newest incident with that fingerprint that is still ``open`` or
+    ``investigating``; once it is resolved or closed, the next matching event
+    opens a new incident. Manual incidents have no fingerprint, so no events
+    join them. ``updated_at`` is refreshed on every ORM update.
+    """
+
     __tablename__ = "incidents"
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -75,6 +91,14 @@ class Incident(Base):
 
 
 class TelemetryEvent(Base):
+    """One event received from an instrumented service.
+
+    Stored as received, plus ``normalized_stack_frames`` in ``attributes`` when
+    stack frames were sent. ``incident_id`` is set only for events grouped into
+    an incident, and becomes ``NULL`` if that incident is deleted.
+    ``occurred_at`` is the sender's time, ``received_at`` the database's.
+    """
+
     __tablename__ = "telemetry_events"
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -102,6 +126,14 @@ class TelemetryEvent(Base):
 
 
 class Investigation(Base):
+    """One analysis run of an incident, and its result.
+
+    Created ``pending``. The rule-based run sets ``running`` and then
+    ``completed`` within one transaction, so only ``pending`` and ``completed``
+    are ever committed; the current code never produces ``failed``. Deleted with
+    its incident (``ON DELETE CASCADE``).
+    """
+
     __tablename__ = "investigations"
 
     id: Mapped[uuid.UUID] = mapped_column(
