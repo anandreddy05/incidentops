@@ -45,7 +45,7 @@ All under `/api/v1` except health. Defined in `api.py` and `main.py`.
 | GET | `/incidents/{incident_id}/investigations` | List investigations |
 | POST | `/investigations/{investigation_id}/run` | Run rule-based investigation synchronously |
 | POST | `/repositories/ingest` | 202: analyze the target repository (`EVIDENCE_REPO_PATH`, never a request parameter) and replace its Neo4j subgraph in the background. 503 if the path is not configured or Neo4j is unavailable |
-| GET | `/repositories/ingestions/{ingestion_id}` | Ingestion status (`pending`/`running`/`completed`/`failed`), `commit_sha`, `stats` (counts read back from Neo4j plus the builder's `expected` counts), `error` |
+| GET | `/repositories/ingestions/{ingestion_id}` | Ingestion status (`pending`/`running`/`completed`/`failed`), `commit_sha`, `stats` (counts read back from Neo4j, the builder's `expected` counts, and `summaries`: counts, LLM calls, tokens, cost), `error` |
 | GET | `/health` | `healthy` (200), `degraded` when Neo4j is unavailable (200), `unhealthy` when PostgreSQL is down (503). Body: `status` plus per-dependency `dependencies` |
 
 There is no authentication or authorization on any endpoint.
@@ -94,7 +94,7 @@ Order is kept: outermost first, so the last normalized frame is the innermost re
 
 ### Repository ingestion
 
-Plan Step 5 (`services/ingestion_service.py`). The endpoint creates a `repository_ingestions` row (`pending`) and schedules `run_ingestion` as a FastAPI background task, which: marks the row `running` → runs `git rev-parse HEAD` and `RepositoryAnalyzer.analyze` in the threadpool (read-only; about 45 s on `incidentops-lab`, mostly the scanner, B11) → `build_graph` → `writer.write_graph` (replaces the subgraph in one Neo4j transaction) → stores the counts and `completed`. Any exception sets `failed` with the error text; the task never raises. Database writes use a fresh session from `get_session_factory` (the request session is closed by then). The repository ID is the checkout's directory name (`incidentops-lab`). There is no guard against two concurrent runs: each run's write transaction replaces the whole subgraph and the ID constraints reject interleaved duplicates, so the graph stays consistent and the losing run is recorded as `failed`.
+Plan Step 5 (`services/ingestion_service.py`). The endpoint creates a `repository_ingestions` row (`pending`) and schedules `run_ingestion` as a FastAPI background task, which: marks the row `running` → runs `git rev-parse HEAD` and `RepositoryAnalyzer.analyze` in the threadpool (read-only; about 45 s on `incidentops-lab`, mostly the scanner, B11) → `build_graph` → `summarize_graph` (docstring, cached or new LLM summary per node; [knowledge-graph.md](knowledge-graph.md#summaries-step-6)) → `writer.write_graph` (replaces the subgraph in one Neo4j transaction) → stores the counts and `completed`. Any exception sets `failed` with the error text; the task never raises. Database writes use a fresh session from `get_session_factory` (the request session is closed by then). The repository ID is the checkout's directory name (`incidentops-lab`). There is no guard against two concurrent runs: each run's write transaction replaces the whole subgraph and the ID constraints reject interleaved duplicates, so the graph stays consistent and the losing run is recorded as `failed`.
 
 ## Configuration
 
@@ -131,6 +131,7 @@ Decided 2026-12-11 for [plan.md](../../plan.md). 📋 Not implemented.
 | Variable | Step | Purpose |
 |---|---|---|
 | `LLM_INPUT_COST_PER_1K`, `LLM_OUTPUT_COST_PER_1K` | 1 ✅ | Cost calculation (`core/llm.py` `compute_cost`) |
+| `SUMMARIES_ENABLED` (default `true`), `SUMMARY_CONCURRENCY` (4), `SUMMARY_MAX_SOURCE_CHARS` (4,000) | 6 ✅ | LLM summaries during ingestion ([knowledge-graph.md](knowledge-graph.md#summaries-step-6)) |
 | `INVESTIGATION_TOKEN_BUDGET` | 8 | Token cap per investigation |
 | `PROMETHEUS_URL` | 9 | Lab Prometheus (default `http://localhost:9090`) |
 | `REMEDIATION_MIN_CONFIDENCE` | 9 | Confidence gate (default 0.7) |

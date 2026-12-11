@@ -33,6 +33,18 @@ class Settings(BaseSettings):
     llm_input_cost_per_1k: float = 0.0
     llm_output_cost_per_1k: float = 0.0
 
+    # Code summaries generated during repository ingestion (plan Step 6).
+    summaries_enabled: bool = True
+    summary_concurrency: int = 4
+    summary_max_source_chars: int = 4_000
+    # Output cap per summary call; reasoning tokens count against it. Sarvam's
+    # default (2,048) was used up by reasoning on large functions, and 4,096
+    # still failed on 2 of 192 calls when reasoning ran away.
+    summary_max_tokens: int = 8_192
+    # Sarvam only: "low" reasons about 3x less than the default on small
+    # symbols. Empty means the provider default.
+    summary_reasoning_effort: str = "low"
+
     model_config = SettingsConfigDict(
         env_file=ENV_FILE,
         env_file_encoding="utf-8",

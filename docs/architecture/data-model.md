@@ -1,6 +1,6 @@
 # Data Model (PostgreSQL)
 
-**Responsibility (intended, per README):** incidents, telemetry, investigations, evidence, execution history, approvals, remediation records, audit data. **Current:** the first three, plus repository ingestion runs. Graph data belongs in Neo4j ([knowledge-graph.md](knowledge-graph.md)).
+**Responsibility (intended, per README):** incidents, telemetry, investigations, evidence, execution history, approvals, remediation records, audit data. **Current:** the first three, plus repository ingestion runs and the code-summary cache. Graph data belongs in Neo4j ([knowledge-graph.md](knowledge-graph.md)).
 
 ORM: SQLAlchemy 2.0 declarative (`Mapped`/`mapped_column`) in `backend/src/incidentops_api/models.py`; base in `db/base.py`. Sync engine (`psycopg` 3) in `db/session.py`.
 
@@ -10,6 +10,18 @@ ORM: SQLAlchemy 2.0 declarative (`Mapped`/`mapped_column`) in `backend/src/incid
 erDiagram
     incidents ||--o{ telemetry_events : "incident_id (SET NULL)"
     incidents ||--o{ investigations : "incident_id (CASCADE)"
+    code_summaries {
+        uuid id PK
+        string kind "20: function, class, module"
+        string source_hash "64"
+        text summary
+        string model "100"
+        int input_tokens
+        int output_tokens
+        float cost_usd
+        int latency_ms
+        timestamptz created_at
+    }
     repository_ingestions {
         uuid id PK
         string repository "255, indexed"
@@ -71,6 +83,8 @@ erDiagram
 | `repository_ingestions.stats` | Counts read back from Neo4j (`repositories`, `files`, `classes`, `functions`, `contains`, `defines`, `imports`, `calls`), `shadowed_definitions`, and `expected` (the builder's counts) |
 | `telemetry_events.attributes` | Free JSON; ingestion reads `status_code`, `route`, `path`, `exception_type`, `stack_frames`. The lab also sends `method`, `request_id`, `duration_ms`, `exception_message`. Ingestion adds `normalized_stack_frames` (see [backend.md](backend.md#stack-frame-normalization)); raw `stack_frames` are kept for provenance |
 
+`code_summaries` (plan Step 6) caches LLM summaries of functions, classes and modules, keyed by `(kind, source_hash)`: the symbol's `source_hash` or, for modules, the SHA-256 of the file. Re-ingestion rewrites the Neo4j subgraph, so summaries are restored from here and an unchanged symbol never costs a second LLM call. Not tied to a repository (identical code shares a summary). Only LLM summaries are stored, with the model, tokens, cost and latency of the call that made them; docstring summaries are derived on every ingestion. Per-run totals are in `repository_ingestions.stats.summaries`.
+
 ## Migrations
 
 Alembic, `backend/migrations/`, linear history:
@@ -82,7 +96,8 @@ Alembic, `backend/migrations/`, linear history:
 | `24987b33953b` | add `incidents.fingerprint` (+ index) and `telemetry_events.incident_id` FK |
 | `49e8272eedd1` | add `incidents.event_count` |
 | `8673899e0321` | create `investigations` |
-| `95c56675de70` (head) | create `repository_ingestions` (plan Step 5) |
+| `95c56675de70` | create `repository_ingestions` (plan Step 5) |
+| `c2ca56f3650b` (head) | create `code_summaries`, unique (`kind`, `source_hash`) (plan Step 6) |
 
 On 2026-12-10, the local database was at head and `alembic check` reported no drift. `migrations/env.py` takes the URL from `Settings.database_url` and uses `Base.metadata` for autogenerate. How to add migrations: [coding-conventions.md](../engineering/coding-conventions.md#adding-a-model-and-migration).
 

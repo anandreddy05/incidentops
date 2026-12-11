@@ -1,5 +1,7 @@
 import pytest
 
+from incidentops_api.core import llm as llm_module
+from incidentops_api.core.config import get_settings
 from incidentops_api.core.neo4j import neo4j_connection
 
 
@@ -17,6 +19,24 @@ def neo4j_unavailable(request, monkeypatch):
         return False
 
     monkeypatch.setattr(neo4j_connection, "try_connect", unavailable)
+
+
+@pytest.fixture(autouse=True)
+def llm_unavailable(request, monkeypatch):
+    """No test calls the real LLM by accident (the root ``.env`` may hold a key).
+
+    API keys are removed, so ``get_llm()`` raises ``ValueError``. Tests marked
+    ``live`` keep the real provider; tests that need a model inject a fake.
+    """
+    if request.node.get_closest_marker("live"):
+        return
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "sarvam_api_key", None)
+    monkeypatch.setattr(settings, "openai_api_key", None)
+    # A model cached earlier would bypass the missing keys. Nothing is cached
+    # afterwards: without keys `get_llm()` raises, and failures are not cached.
+    llm_module.get_llm.cache_clear()
 
 
 def pytest_addoption(parser):

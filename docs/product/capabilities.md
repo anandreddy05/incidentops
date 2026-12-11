@@ -22,7 +22,7 @@ Maps README capabilities ([requirements](requirements.md) IDs) to the code as of
 | CI-8 | Change-impact analysis | 📋 | |
 | CI-9 | Natural-language Q&A | 📋 | Post-MVP |
 | CI-10 | Docstrings, signatures, decorators, routes, content hash | ✅ | `parser.py` (plan Step 3), on `CodeEntity` and `Symbol`. Routes only for same-file routers; `include_router` prefixes not applied |
-| CI-11 | Cached per-symbol summaries (AI-generated, marked) | 📋 | plan Step 6 |
+| CI-11 | Cached per-symbol summaries (AI-generated, marked) | ✅ | Plan Step 6, `services/summary_service.py`: docstring or LLM summary on every Function/Class and non-empty File node, `summary_source` marks which; cached in Postgres `code_summaries` by `source_hash` |
 
 ## Incident investigation
 
@@ -57,7 +57,7 @@ Maps README capabilities ([requirements](requirements.md) IDs) to the code as of
 |---|---|---|---|
 | KG-* | Neo4j service and driver | ✅ | `docker-compose.yml`, `core/neo4j.py`; optional at startup (app runs degraded without it) |
 | KG-1…3 | Schema, constraints, writes, provenance on edges | ✅ | Plan Step 5; [knowledge-graph.md](../architecture/knowledge-graph.md). Static facts only (`source: "static"`); unresolved calls are not edges |
-| KG-4…6 | Incident links, AI-inferred facts, revisions | 📋 | Incidents stay in Postgres and reference symbol IDs (Step 8); summaries Step 6; revisions deferred |
+| KG-4…6 | Incident links, AI-inferred facts, revisions | ⚠️ | AI-inferred summaries on nodes, marked `summary_source: "llm"` with model and source hash (Step 6). Incidents stay in Postgres and reference symbol IDs (Step 8); revisions deferred |
 
 ## Agent execution and HITL
 

@@ -100,6 +100,9 @@ class ParseResult:
     calls: list[FunctionCall]
     has_errors: bool
     module_docstring: str | None = None
+    # SHA-256 of the whole file, so module summaries are rebuilt only when
+    # the file changes.
+    source_hash: str = ""
 
 
 class PythonParser:
@@ -147,6 +150,7 @@ class PythonParser:
             calls=calls,
             has_errors=tree.root_node.has_error,
             module_docstring=self._extract_docstring(tree.root_node),
+            source_hash=hashlib.sha256(source_bytes).hexdigest(),
         )
 
     def _visit(

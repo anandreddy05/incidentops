@@ -9,6 +9,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from incidentops_api.core import llm as llm_module
 from incidentops_api.core.config import get_settings
 from incidentops_api.core.neo4j import neo4j_connection
 from incidentops_api.db.base import Base
@@ -88,9 +89,44 @@ def test_ingest_runs_in_background_and_records_status(client, fake_neo4j):
     assert status["stats"]["calls"] == 12
     assert status["stats"]["shadowed_definitions"] == 1
     assert status["stats"]["expected"]["files"] == 11
+    # No API key in tests: docstring summaries only, reason recorded.
+    summaries = status["stats"]["summaries"]
+    assert summaries["enabled"] is False
+    assert "SARVAM_API_KEY" in summaries["error"]
+    assert summaries["from_docstring"] == 2
+    assert summaries["llm_calls"] == 0
 
     assert len(fake_neo4j) == 1
     assert fake_neo4j[0].repository["id"] == "sample_repo"
+
+
+def test_second_ingest_reuses_cached_summaries(client, fake_neo4j, monkeypatch):
+    from test_summary_service import FakeLLM
+
+    llm = FakeLLM()
+    monkeypatch.setattr(llm_module, "get_llm", lambda: llm)
+
+    first_id = client.post("/api/v1/repositories/ingest").json()["id"]
+    first = client.get(f"/api/v1/repositories/ingestions/{first_id}").json()
+    summaries = first["stats"]["summaries"]
+    assert first["status"] == "completed", first["error"]
+    assert summaries["enabled"] is True
+    assert summaries["failed"] == 0
+    assert summaries["llm_calls"] == summaries["generated"] > 0
+    assert summaries["input_tokens"] == 100 * summaries["llm_calls"]
+    # Summary calls get their own output cap and, on Sarvam, low reasoning.
+    assert llm.bound == {"max_tokens": 8192, "reasoning_effort": "low"}
+    calls = len(llm.prompts)
+    graph = fake_neo4j[0]
+    assert all(row["summary"] for row in (*graph.classes, *graph.functions))
+
+    second_id = client.post("/api/v1/repositories/ingest").json()["id"]
+    second = client.get(f"/api/v1/repositories/ingestions/{second_id}").json()
+    summaries = second["stats"]["summaries"]
+    assert summaries["llm_calls"] == 0
+    assert summaries["from_cache"] == first["stats"]["summaries"]["generated"]
+    assert len(llm.prompts) == calls
+    assert all(row["summary"] for row in fake_neo4j[1].functions)
 
 
 def test_ingest_failure_is_recorded(client, fake_neo4j, monkeypatch):

@@ -16,9 +16,17 @@ from neo4j import AsyncDriver
 from sqlalchemy.orm import Session, sessionmaker
 
 from incidentops_api.code_intelligence.analyzer import RepositoryAnalyzer
+from incidentops_api.core import llm as llm_module
+from incidentops_api.core.config import get_settings
 from incidentops_api.graph import writer
-from incidentops_api.graph.builder import build_graph
+from incidentops_api.graph.builder import GraphData, build_graph
 from incidentops_api.models import RepositoryIngestion
+from incidentops_api.services.summary_service import (
+    Summarizer,
+    SummaryStats,
+    load_cached,
+    save_cached,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -64,13 +72,63 @@ def _analyze(path: Path, repository: str):
     return build_graph(analysis, repository, commit_sha=commit_sha)
 
 
+async def summarize_graph(
+    graph: GraphData, session_factory: sessionmaker[Session]
+) -> SummaryStats:
+    """Add summaries to the graph's nodes (plan Step 6).
+
+    Without a usable LLM (``SUMMARIES_ENABLED=false`` or no API key) only
+    docstrings and cached summaries are used; the reason is in the stats.
+    """
+    settings = get_settings()
+    llm = None
+    reason = None
+    if not settings.summaries_enabled:
+        reason = "summaries disabled (SUMMARIES_ENABLED=false)"
+    else:
+        try:
+            llm = llm_module.get_llm()
+        except (ValueError, ImportError) as exc:
+            reason = f"LLM unavailable: {type(exc).__name__}: {exc}"
+        else:
+            options: dict[str, object] = {"max_tokens": settings.summary_max_tokens}
+            if (
+                settings.llm_provider.lower() == "sarvam"
+                and settings.summary_reasoning_effort
+            ):
+                options["reasoning_effort"] = settings.summary_reasoning_effort
+            llm = llm.bind(**options)
+
+    summarizer = Summarizer(
+        llm,
+        settings.llm_model,
+        load=lambda keys: load_cached(session_factory, keys),
+        save=lambda rows: save_cached(session_factory, rows),
+        concurrency=settings.summary_concurrency,
+        max_source_chars=settings.summary_max_source_chars,
+        disabled_reason=reason,
+    )
+    return await summarizer.summarize(graph)
+
+
 async def run_ingestion(
     ingestion_id: uuid.UUID,
     session_factory: sessionmaker[Session],
     driver: AsyncDriver,
     repository_path: Path,
 ) -> None:
-    """Background task. Never raises: failures are recorded on the row."""
+    """Background task. Never raises: failures are recorded on the row.
+
+    Summaries are added before the write (:func:`summarize_graph`); their
+    counts, tokens and cost are in ``stats["summaries"]``.
+
+    Moves the row from ``pending`` to ``running``, then to ``completed`` (with
+    ``commit_sha`` and ``stats``) or ``failed`` (with ``error``: exception type
+    and message, cut to ``MAX_ERROR_LENGTH``). The graph is replaced in one
+    transaction, so a failure before or during the write leaves the previous
+    subgraph in place. If recording the failure fails too, that is only
+    logged and the row can stay ``running``.
+    """
     repository = repository_name(repository_path)
     try:
         await run_in_threadpool(
@@ -82,11 +140,15 @@ async def run_ingestion(
         )
         # Scanning and parsing are CPU and disk bound; keep them off the loop.
         graph = await run_in_threadpool(_analyze, repository_path, repository)
+        # Summaries go on the rows before the write, so the graph is never
+        # visible without them.
+        summaries = await summarize_graph(graph, session_factory)
         counts = await writer.write_graph(driver, graph)
         stats = {
             **counts,
             "shadowed_definitions": graph.shadowed_definitions,
             "expected": graph.counts,
+            "summaries": summaries.as_dict(),
         }
         await run_in_threadpool(
             _update,

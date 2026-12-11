@@ -199,3 +199,51 @@ def test_neighbors_validate_arguments(graph):
         return errors
 
     assert len(run_with_driver(scenario)) == 3
+
+
+def test_summaries_are_stored_and_searchable():
+    from test_summary_service import FakeLLM, MemoryCache
+
+    from incidentops_api.services.summary_service import Summarizer
+
+    graph = build_graph(RepositoryAnalyzer().analyze(SAMPLE_REPO), REPO)
+    cache = MemoryCache()
+    asyncio.run(
+        Summarizer(FakeLLM(), "fake-model", cache.load, cache.save).summarize(graph)
+    )
+    # A word only the LLM summary contains, to prove `summary` is indexed.
+    persist = next(row for row in graph.functions if row["name"] == "persist")
+    persist["summary"] = "Stores the order in the ledgerbook."
+
+    async def scenario(driver):
+        await writer.write_graph(driver, graph)
+        service = GraphQueryService(driver, REPO)
+        records, _, _ = await driver.execute_query(
+            "MATCH (n:Function {repository: $repo}) WHERE n.summary IS NULL "
+            "RETURN count(n) AS missing",
+            repo=REPO,
+        )
+        return {
+            "missing": records[0]["missing"],
+            "overview": await service.get_overview(
+                "shop.services.order_service:persist"
+            ),
+            "search": await service.search_symbols("ledgerbook"),
+            "file": await service.get_neighbors(
+                "shop.api.orders:create_order_handler", "imports"
+            ),
+        }
+
+    result = run_with_driver(scenario)
+
+    assert result["missing"] == 0
+    assert result["overview"]["summary"] == "Stores the order in the ledgerbook."
+    assert result["overview"]["summary_source"] == "llm"
+    assert [row["symbol_id"] for row in result["search"]] == [
+        "shop.services.order_service:persist"
+    ]
+    config = next(
+        row for row in result["file"] if row["file"] == "src/shop/core/config.py"
+    )
+    assert config["summary_source"] == "llm"
+    assert config["summary"].startswith("Summary of Module: shop.core.config")

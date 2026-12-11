@@ -139,15 +139,17 @@ Milestone A alone is a complete resume project. Do not start B until A is demoab
 
 **Verified 2026-12-11:** `test_graph_builder.py` (16), `test_ingestion_api.py` (5) and `test_graph_neo4j.py` (3, against the running Neo4j); full suite 180 passed, 2 skipped (177 passed, 5 skipped with no Docker services); ruff clean; `alembic check` no drift. Live, `POST /api/v1/repositories/ingest` twice on the lab (commit `b67aced`): both `completed` with identical counts, equal to the builder's: 56 files, 32 classes, 135 functions, 56 `CONTAINS`, 167 `DEFINES`, 86 `IMPORTS`, 80 `CALLS`; no duplicate IDs in Neo4j; ~45 s each (scanner, B11). Callers of `services.product_service:list_products` → `api.routes.products:list_products_endpoint` line 57 (matches grep and the Step 4 stack trace); callers of `tests/test_cart.py:create_customer_token` → the 8 functions / 9 call sites grep finds. Lab `git status --porcelain` and `git diff` identical before and after (the lab's pre-existing uncommitted owner changes are untouched). Decided: redefinitions keep the last definition canonical, earlier ones get `@L<line>`; `CALLS` may target a Class (instantiation); `search_name` added to the full-text index. Route `include_router` prefixes are still not applied (match by suffix in Step 8).
 
-### Step 6: Summaries ⬜
+### Step 6: Summaries ✅
 
 **Goal:** tier 2 of tiered reading. The lab has few docstrings (about 10 across 41 files).
 
-- [ ] Generate a 1–2 sentence LLM summary for each function/class without a useful docstring, and for each module.
-- [ ] Store on the node with `summary_source: "docstring" | "llm"` and the `source_hash` it was built from. Regenerate only when the hash changes.
-- [ ] Record tokens and cost of the summary run.
+- [x] Generate a 1–2 sentence LLM summary for each function/class without a useful docstring, and for each module.
+- [x] Store on the node with `summary_source: "docstring" | "llm"` and the `source_hash` it was built from. Regenerate only when the hash changes.
+- [x] Record tokens and cost of the summary run.
 
 **Done when:** every function node has a summary; a second ingest makes zero LLM calls.
+
+**Verified 2026-12-11:** `test_summary_service.py` (14, fake LLM: docstring/cache/LLM order, provenance, tokens and cost, cache hit on rerun, regeneration on hash change, retry, token-cap failure), 2 ingestion API tests and a Neo4j test (summary stored, overview and full-text search); full suite 196 passed, 2 skipped (192 passed, 6 skipped with Neo4j unreachable); ruff clean; `alembic check` no drift. Live on the lab (`sarvam-105b`, commit `b67aced`): all 135 Function and 32 Class nodes have a summary (26 from docstrings, 189 from the LLM; 8 empty modules have none). The first complete run made 192 calls (57k in / 220k out tokens, mostly reasoning); 2 module calls hit the 4,096-token output cap, so the cap became 8,192 and the next ingest generated just those 2. The ingest after that made **0 LLM calls** (189 from cache). Lab `git status` and diff unchanged. Decided: cache in Postgres `code_summaries` keyed by `(kind, source_hash)` (module hash = file SHA-256), since the subgraph is rewritten each ingest; a docstring counts if its first paragraph has at least 4 words; modules are summarized from their definitions' signatures and summaries, not their source; summary calls use `reasoning_effort=low`. Cost is $0 until token prices are set in `.env`.
 
 ### Step 7: Agent observability ⬜
 

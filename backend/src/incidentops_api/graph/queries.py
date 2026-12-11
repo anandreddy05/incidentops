@@ -43,6 +43,9 @@ _LUCENE_SPECIAL = re.compile(r'([+\-&|!(){}\[\]^"~*?:\\/])')
 
 
 def _overview(node: Any) -> dict[str, Any]:
+    """Agent-facing view of a node: ``kind`` plus the :data:`_OVERVIEW_FIELDS` it
+    has. File nodes give only path, module, docstring and summary. Never source code.
+    """
     properties = dict(node)
     kind = next(
         (label for label in ("Function", "Class", "File") if label in node.labels),
@@ -54,6 +57,8 @@ def _overview(node: Any) -> dict[str, Any]:
             "file": properties.get("path"),
             "module": properties.get("module"),
             "docstring": properties.get("docstring"),
+            "summary": properties.get("summary"),
+            "summary_source": properties.get("summary_source"),
         }
     overview = {"kind": kind}
     overview.update(

@@ -49,6 +49,9 @@ class Symbol:
     decorators: tuple[str, ...] = field(default=(), compare=False)
     routes: tuple[RouteInfo, ...] = field(default=(), compare=False)
     source_hash: str = field(default="", compare=False)
+    # Definition source (decorators excluded), for LLM summaries. Never
+    # written to the graph.
+    source_code: str = field(default="", compare=False, repr=False)
 
     @property
     def id(self) -> str:
@@ -196,6 +199,7 @@ class SymbolResolver:
             decorators=tuple(entity.decorators),
             routes=tuple(entity.routes),
             source_hash=entity.source_hash,
+            source_code=entity.source_code,
         )
 
     # ------------------------------------------------------------------

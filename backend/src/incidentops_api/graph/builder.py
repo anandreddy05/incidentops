@@ -31,6 +31,9 @@ class GraphData:
     calls: list[dict[str, Any]] = field(default_factory=list)
     # Definitions shadowed by a later one with the same ID (see `_node_ids`).
     shadowed_definitions: int = 0
+    # Source code of each Class/Function node, by graph ID. Input for LLM
+    # summaries (Step 6); never written to Neo4j.
+    sources: dict[str, str] = field(default_factory=dict, repr=False)
 
     @property
     def counts(self) -> dict[str, int]:
@@ -120,6 +123,7 @@ def build_graph(
                 "path": result.file_path,
                 "module": module.name if module is not None else None,
                 "docstring": result.module_docstring,
+                "source_hash": result.source_hash,
                 "has_parse_errors": result.has_errors,
             }
         )
@@ -153,6 +157,7 @@ def build_graph(
         }
         if properties["shadowed"]:
             graph.shadowed_definitions += 1
+        graph.sources[node_id] = symbol.source_code
 
         if symbol.entity_type == "class":
             labels[node_id] = "Class"
