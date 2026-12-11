@@ -1,3 +1,7 @@
+import ast
+import hashlib
+import inspect
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -5,6 +9,42 @@ import tree_sitter_python as tspython
 from tree_sitter import Language, Node, Parser
 
 PYTHON_LANGUAGE = Language(tspython.language())
+
+# Decorator methods on a FastAPI app or router that register a route.
+ROUTE_DECORATOR_METHODS = {
+    "get": "GET",
+    "post": "POST",
+    "put": "PUT",
+    "patch": "PATCH",
+    "delete": "DELETE",
+    "head": "HEAD",
+    "options": "OPTIONS",
+    "trace": "TRACE",
+    "websocket": "WEBSOCKET",
+}
+
+# Constructors whose module-level instances are route receivers.
+ROUTER_CONSTRUCTORS = {"APIRouter", "FastAPI"}
+
+
+@dataclass(frozen=True)
+class RouteInfo:
+    """A FastAPI route registered by a decorator on a handler.
+
+    `path` includes the prefix of the router it is registered on when that
+    router is created in the same file (`APIRouter(prefix="/orders")`).
+    Prefixes added elsewhere (`app.include_router(router, prefix="/api/v1")`)
+    are not applied.
+    """
+
+    method: str
+    path: str
+    router: str
+
+    @property
+    def route(self) -> str:
+        """Route string, for example `POST /orders/checkout`."""
+        return f"{self.method} {self.path}"
 
 
 @dataclass
@@ -18,6 +58,12 @@ class CodeEntity:
     parameters: list[str] = field(default_factory=list)
     parent: str | None = None
     is_async: bool = False
+    docstring: str | None = None
+    signature: str = ""
+    return_annotation: str | None = None
+    decorators: list[str] = field(default_factory=list)
+    routes: list[RouteInfo] = field(default_factory=list)
+    source_hash: str = ""
 
 
 @dataclass
@@ -53,11 +99,14 @@ class ParseResult:
     imports: list[ImportEntity]
     calls: list[FunctionCall]
     has_errors: bool
+    module_docstring: str | None = None
 
 
 class PythonParser:
     def __init__(self) -> None:
         self.parser = Parser(PYTHON_LANGUAGE)
+        # Route receivers of the file being parsed (set by parse_source).
+        self._router_prefixes: dict[str, str] = {}
 
     def parse_file(self, file_path: str | Path) -> ParseResult:
         file_path = Path(file_path)
@@ -79,6 +128,8 @@ class PythonParser:
         imports: list[ImportEntity] = []
         calls: list[FunctionCall] = []
 
+        self._router_prefixes = self._find_router_prefixes(tree.root_node, source_bytes)
+
         self._visit(
             node=tree.root_node,
             source_bytes=source_bytes,
@@ -95,6 +146,7 @@ class PythonParser:
             imports=imports,
             calls=calls,
             has_errors=tree.root_node.has_error,
+            module_docstring=self._extract_docstring(tree.root_node),
         )
 
     def _visit(
@@ -120,6 +172,14 @@ class PythonParser:
                 f"{parent_class}.{class_name}" if parent_class else class_name
             )
 
+            bases = self._extract_parameters(
+                node.child_by_field_name("superclasses"),
+                source_bytes,
+            )
+            signature = f"class {class_name}"
+            if bases:
+                signature += f"({', '.join(_clean(base) for base in bases)})"
+
             entities.append(
                 self._create_entity(
                     node=node,
@@ -128,6 +188,7 @@ class PythonParser:
                     source_bytes=source_bytes,
                     file_path=file_path,
                     parent=parent_class or current_function,
+                    signature=signature,
                 )
             )
 
@@ -160,6 +221,20 @@ class PythonParser:
                 source_bytes,
             )
 
+            is_async = any(child.type == "async" for child in node.children)
+            return_node = node.child_by_field_name("return_type")
+            return_annotation = (
+                _clean(self._get_node_text(return_node, source_bytes))
+                if return_node is not None
+                else None
+            )
+            signature = (
+                f"{'async ' if is_async else ''}def {name}"
+                f"({', '.join(_clean(parameter) for parameter in parameters)})"
+            )
+            if return_annotation:
+                signature += f" -> {return_annotation}"
+
             entities.append(
                 self._create_entity(
                     node=node,
@@ -169,7 +244,12 @@ class PythonParser:
                     file_path=file_path,
                     parameters=parameters,
                     parent=parent_class or current_function,
-                    is_async=any(child.type == "async" for child in node.children),
+                    is_async=is_async,
+                    signature=signature,
+                    return_annotation=return_annotation,
+                    # Routes are registered at module level only, where the
+                    # router prefixes are known.
+                    find_routes=parent_class is None and current_function is None,
                 )
             )
 
@@ -274,7 +354,33 @@ class PythonParser:
         parameters: list[str] | None = None,
         parent: str | None = None,
         is_async: bool = False,
+        signature: str = "",
+        return_annotation: str | None = None,
+        find_routes: bool = False,
     ) -> CodeEntity:
+        # Decorators belong to the definition: they are part of its hash.
+        decorator_nodes: list[Node] = []
+        hashed_node = node
+        if node.parent is not None and node.parent.type == "decorated_definition":
+            hashed_node = node.parent
+            decorator_nodes = [
+                child for child in node.parent.children if child.type == "decorator"
+            ]
+
+        decorators = [
+            _clean(self._get_node_text(decorator, source_bytes).lstrip("@").strip())
+            for decorator in decorator_nodes
+        ]
+        routes = (
+            [
+                route
+                for decorator in decorator_nodes
+                for route in self._extract_routes(decorator, source_bytes)
+            ]
+            if find_routes
+            else []
+        )
+
         return CodeEntity(
             name=name,
             entity_type=entity_type,
@@ -287,7 +393,147 @@ class PythonParser:
             parameters=parameters or [],
             parent=parent,
             is_async=is_async,
+            docstring=self._extract_docstring(node.child_by_field_name("body")),
+            signature=signature,
+            return_annotation=return_annotation,
+            decorators=decorators,
+            routes=routes,
+            source_hash=hashlib.sha256(
+                source_bytes[hashed_node.start_byte : hashed_node.end_byte]
+            ).hexdigest(),
         )
+
+    @staticmethod
+    def _extract_docstring(body: Node | None) -> str | None:
+        """Docstring of a module or a class/function body: its first
+        statement, if that is a plain string literal (not an f-string or
+        bytes). Cleaned like `inspect.cleandoc`."""
+        if body is None:
+            return None
+
+        first = next(
+            (child for child in body.named_children if child.type != "comment"),
+            None,
+        )
+        if (
+            first is None
+            or first.type != "expression_statement"
+            or first.named_child_count != 1
+            or first.named_children[0].type not in ("string", "concatenated_string")
+        ):
+            return None
+
+        literal = first.named_children[0].text.decode("utf-8", errors="replace")
+        try:
+            value = ast.literal_eval(literal)
+        except (ValueError, SyntaxError):
+            return None
+
+        if not isinstance(value, str):
+            return None
+
+        return inspect.cleandoc(value) or None
+
+    def _find_router_prefixes(self, root: Node, source_bytes: bytes) -> dict[str, str]:
+        """Module-level `name = APIRouter(...)` / `FastAPI(...)` assignments,
+        mapped to the router's literal `prefix` ("" when absent). Only these
+        names are treated as route receivers."""
+        prefixes: dict[str, str] = {}
+
+        for statement in root.named_children:
+            if statement.type != "expression_statement":
+                continue
+            assignment = (
+                statement.named_children[0] if statement.named_children else None
+            )
+            if assignment is None or assignment.type != "assignment":
+                continue
+
+            left = assignment.child_by_field_name("left")
+            right = assignment.child_by_field_name("right")
+            if left is None or left.type != "identifier":
+                continue
+            if right is None or right.type != "call":
+                continue
+
+            constructor = self._get_node_text(
+                right.child_by_field_name("function"), source_bytes
+            ).rsplit(".", 1)[-1]
+            if constructor not in ROUTER_CONSTRUCTORS:
+                continue
+
+            prefix = ""
+            arguments = right.child_by_field_name("arguments")
+            if constructor == "APIRouter" and arguments is not None:
+                prefix_value = _keyword_literal(arguments, "prefix", source_bytes)
+                if prefix_value is _NOT_LITERAL:
+                    # Dynamic prefix: the full path is unknown, so routes
+                    # on this router are not recorded.
+                    continue
+                prefix = prefix_value or ""
+
+            prefixes[self._get_node_text(left, source_bytes)] = prefix
+
+        return prefixes
+
+    def _extract_routes(self, decorator: Node, source_bytes: bytes) -> list[RouteInfo]:
+        """Routes from a `@router.<method>("/path")` or
+        `@router.api_route("/path", methods=[...])` decorator, where
+        `router` is an app or router created in the same file."""
+        call = next(
+            (child for child in decorator.named_children if child.type == "call"),
+            None,
+        )
+        if call is None:
+            return []
+
+        function = call.child_by_field_name("function")
+        arguments = call.child_by_field_name("arguments")
+        if function is None or function.type != "attribute" or arguments is None:
+            return []
+
+        receiver = self._get_node_text(
+            function.child_by_field_name("object"), source_bytes
+        )
+        attribute = self._get_node_text(
+            function.child_by_field_name("attribute"), source_bytes
+        )
+        prefix = self._router_prefixes.get(receiver)
+        if prefix is None:
+            return []
+
+        if attribute in ROUTE_DECORATOR_METHODS:
+            methods = [ROUTE_DECORATOR_METHODS[attribute]]
+        elif attribute == "api_route":
+            methods_value = _keyword_literal(arguments, "methods", source_bytes)
+            if methods_value is None:
+                methods = ["GET"]  # FastAPI's default
+            elif isinstance(methods_value, (list, tuple, set)) and all(
+                isinstance(method, str) for method in methods_value
+            ):
+                methods = sorted({method.upper() for method in methods_value})
+            else:
+                return []
+        else:
+            return []
+
+        positional = [
+            child
+            for child in arguments.named_children
+            if child.type not in ("keyword_argument", "comment")
+        ]
+        path: object
+        if positional:
+            path = _literal(positional[0], source_bytes)
+        else:
+            path = _keyword_literal(arguments, "path", source_bytes)
+        if not isinstance(path, str):
+            return []
+
+        return [
+            RouteInfo(method=method, path=prefix + path, router=receiver)
+            for method in methods
+        ]
 
     def _extract_parameters(
         self,
@@ -398,3 +644,39 @@ class PythonParser:
         return source_bytes[node.start_byte : node.end_byte].decode(
             "utf-8", errors="replace"
         )
+
+
+_NOT_LITERAL = object()
+"""Marker: the expression is present but not a Python literal."""
+
+
+def _literal(node: Node, source_bytes: bytes) -> object:
+    """The value of a literal expression node, or `_NOT_LITERAL`."""
+    text = source_bytes[node.start_byte : node.end_byte].decode(
+        "utf-8", errors="replace"
+    )
+    try:
+        return ast.literal_eval(text)
+    except (ValueError, SyntaxError):
+        return _NOT_LITERAL
+
+
+def _keyword_literal(arguments: Node, keyword: str, source_bytes: bytes) -> object:
+    """The literal value of `keyword=...` in an argument list: `None` when
+    the keyword is absent, `_NOT_LITERAL` when its value is not a literal."""
+    for child in arguments.named_children:
+        if child.type != "keyword_argument":
+            continue
+        name = child.child_by_field_name("name")
+        value = child.child_by_field_name("value")
+        if name is not None and value is not None and name.text == keyword.encode():
+            return _literal(value, source_bytes)
+    return None
+
+
+def _clean(text: str) -> str:
+    """Collapse a multi-line expression to one line, for signatures and
+    decorators: `f(\n    a,\n    b,\n)` becomes `f(a, b)`."""
+    text = re.sub(r"\s*\n\s*", " ", text)
+    text = re.sub(r"([(\[{]) ", r"\1", text)
+    return re.sub(r",? ([)\]}])", r"\1", text)

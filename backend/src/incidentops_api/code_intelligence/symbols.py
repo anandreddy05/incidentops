@@ -8,6 +8,7 @@ from incidentops_api.code_intelligence.parser import (
     FunctionCall,
     ImportEntity,
     ParseResult,
+    RouteInfo,
 )
 
 # Why a call stayed unresolved. Unresolved calls are hints for agents,
@@ -42,6 +43,12 @@ class Symbol:
     end_line: int
     parent: str | None = None
     module: str | None = None
+    # Source-derived descriptions for tiered reading. Not part of identity.
+    signature: str = field(default="", compare=False)
+    docstring: str | None = field(default=None, compare=False)
+    decorators: tuple[str, ...] = field(default=(), compare=False)
+    routes: tuple[RouteInfo, ...] = field(default=(), compare=False)
+    source_hash: str = field(default="", compare=False)
 
     @property
     def id(self) -> str:
@@ -184,6 +191,11 @@ class SymbolResolver:
             end_line=entity.end_line,
             parent=entity.parent,
             module=module,
+            signature=entity.signature,
+            docstring=entity.docstring,
+            decorators=tuple(entity.decorators),
+            routes=tuple(entity.routes),
+            source_hash=entity.source_hash,
         )
 
     # ------------------------------------------------------------------

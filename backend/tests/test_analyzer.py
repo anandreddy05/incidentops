@@ -322,3 +322,32 @@ def test_flat_repository_without_packages_still_gets_module_ids(tmp_path):
 
     call = find_call(result, "main.py", "main", "helper")
     assert call.resolved_symbol.id == "util:helper"
+
+
+def test_symbols_carry_tiered_reading_fields(sample_analysis):
+    index = sample_analysis.symbol_index
+
+    checkout = index.find_by_id("shop.api.routes:checkout")
+    assert checkout is not None
+    assert checkout.signature == "async def checkout(payload: dict) -> dict"
+    assert checkout.docstring == (
+        "Place an order from the cart.\n\nReturns the created order."
+    )
+    assert checkout.decorators == ('router.post("/checkout", status_code=201)',)
+    assert [route.route for route in checkout.routes] == ["POST /orders/checkout"]
+    assert len(checkout.source_hash) == 64
+
+    list_orders = index.find_by_id("shop.api.routes:list_orders")
+    assert [route.route for route in list_orders.routes] == ["GET /orders"]
+    assert list_orders.docstring is None
+
+    validate = index.find_by_id("shop.services.order_service:OrderService.validate")
+    assert validate.decorators == ("staticmethod",)
+    assert validate.routes == ()
+
+    module_docstrings = {
+        result.file_path: result.module_docstring
+        for result in sample_analysis.parse_results
+    }
+    assert module_docstrings["src/shop/api/routes.py"] == "HTTP routes for orders."
+    assert module_docstrings["src/shop/main.py"] is None

@@ -4,11 +4,11 @@
 
 ## Current plan step
 
-**Step 3: Richer extraction for tiered reading** (not started). Step 0 (baseline), Step 1 (LLM provider check; Sarvam stays the provider) and Step 2 (cross-file resolution) ✅ 2026-12-11. Scope decided 2026-12-11: build the core incident flow as an MVP; onboarding features, revisions, auth and deployment are deferred.
+**Step 4: Stack traces in telemetry** (not started). Step 0 (baseline), Step 1 (LLM provider check; Sarvam stays the provider), Step 2 (cross-file resolution) and Step 3 (docstrings, signatures, decorators, routes, source hashes) ✅ 2026-12-11. Scope decided 2026-12-11: build the core incident flow as an MVP; onboarding features, revisions, auth and deployment are deferred.
 
 ## Summary
 
-IncidentOps is an early-stage backend. Measured against the README vision it is roughly 10–15% done; against the MVP in [plan.md](../plan.md) Steps 0–2 are done. Incident and telemetry intake work end to end with `incidentops-lab`. A well-tested Tree-sitter analyzer resolves cross-file calls with canonical symbol IDs, but is not integrated (in memory only). Neo4j is connected but empty. No API calls an LLM yet, but the Sarvam provider was verified live for tool calling, structured output and token usage. There is no frontend.
+IncidentOps is an early-stage backend. Measured against the README vision it is roughly 10–15% done; against the MVP in [plan.md](../plan.md) Steps 0–3 are done. Incident and telemetry intake work end to end with `incidentops-lab`. A well-tested Tree-sitter analyzer resolves cross-file calls with canonical symbol IDs, but is not integrated (in memory only). Neo4j is connected but empty. No API calls an LLM yet, but the Sarvam provider was verified live for tool calling, structured output and token usage. There is no frontend.
 
 ## Working (verified)
 
@@ -21,10 +21,11 @@ IncidentOps is an early-stage backend. Measured against the README vision it is 
 | Sarvam LLM: tool calling (incl. tool-result round trip), structured output, `usage_metadata` | 2 live tests passed on 2026-12-11 (`uv run pytest tests/test_llm.py --live`). Decision recorded in [agentic-workflows.md](architecture/agentic-workflows.md#provider-capability-check--2026-12-11-step-1) |
 | Python parsing, structure detection, module/import/symbol unit behaviour (incl. lexical-scope call resolution) | Full suite passed on 2026-12-11 without Docker services |
 | End-to-end repository analysis with cross-file call resolution, canonical symbol IDs `<module>:<qualified_name>`, unresolved reasons and candidates | Analyzer tests on the multi-file fixture `tests/fixtures/sample_repo` (2026-12-11). On `incidentops-lab`: 88 of 1,086 calls resolved, 50 cross-file (before: 36, 0 cross-file); details in [code-intelligence.md](architecture/code-intelligence.md#measured-on-incidentops-lab) |
+| Docstrings, one-line signatures, decorators, FastAPI routes (with same-file router prefix) and `source_hash` per symbol | `test_parser_extraction.py` and an analyzer test (2026-12-11). On `incidentops-lab`: all 20 routes found; 36 of 166 symbols have docstrings |
 
 ## Partially complete
 
-- **Repository analysis:** runs end to end with cross-file resolution. In memory only; no docstrings, signatures or routes yet (Step 3). Calls on instances (`obj.method()`) are not resolved (no type inference).
+- **Repository analysis:** runs end to end with cross-file resolution. Extracts docstrings, signatures, decorators, routes and source hashes. In memory only. Route paths lack `include_router` prefixes (`/api/v1`). Calls on instances (`obj.method()`) are not resolved (no type inference).
 - **Source-code evidence:** grep only. On real lab incidents it produced no matches.
 - **Telemetry:** HTTP 5xx events only. No traces, metrics, logs or exception data.
 
@@ -34,7 +35,7 @@ IncidentOps is an early-stage backend. Measured against the README vision it is 
 
 ## Missing
 
-**In the MVP plan:** stack traces in telemetry, docstring/signature extraction, graph schema and persistence, summaries, agent tracing, LLM investigation with classification and confidence gate, Prometheus metrics, evals, coding agent, human approval with checkpointing, branch + PR, CI on the lab, frontend.
+**In the MVP plan:** stack traces in telemetry, graph schema and persistence, summaries, agent tracing, LLM investigation with classification and confidence gate, Prometheus metrics, evals, coding agent, human approval with checkpointing, branch + PR, CI on the lab, frontend.
 
 **Deferred:** repository and revision model, public code-intelligence APIs, onboarding UI and Q&A, change impact, authentication, deployment, non-Python parsing. Full details: [capabilities.md](product/capabilities.md).
 

@@ -21,7 +21,7 @@ Maps README capabilities ([requirements](requirements.md) IDs) to the code as of
 | CI-7 | Dependency / call graph exploration, execution paths | 📋 | |
 | CI-8 | Change-impact analysis | 📋 | |
 | CI-9 | Natural-language Q&A | 📋 | Post-MVP |
-| CI-10 | Docstrings, signatures, decorators, routes, content hash | 📋 | plan Step 3. Parser extracts none of these today |
+| CI-10 | Docstrings, signatures, decorators, routes, content hash | ✅ | `parser.py` (plan Step 3), on `CodeEntity` and `Symbol`. Routes only for same-file routers; `include_router` prefixes not applied |
 | CI-11 | Cached per-symbol summaries (AI-generated, marked) | 📋 | plan Step 6 |
 
 ## Incident investigation
@@ -31,7 +31,7 @@ Maps README capabilities ([requirements](requirements.md) IDs) to the code as of
 | INV-1 | Incident create/list/get/update | ✅ | `api.py`, tests in `test_incidents_api.py` |
 | INV-1 | Telemetry event ingestion with 5xx → incident grouping | ✅ | `POST /api/v1/events`; `incidentops-lab` posts 5xx events here |
 | INV-1 | Traces, metrics, logs, exception/stack data | 📋 | Lab runs Prometheus/Jaeger/Grafana; IncidentOps reads none |
-| INV-2 | Runtime-to-code correlation | 📋 | No route → handler mapping, no graph |
+| INV-2 | Runtime-to-code correlation | ⚠️ | Parser maps FastAPI routes to handlers (in memory); not yet used by investigations, no graph |
 | INV-3 | Code context retrieval | ⚠️ | Grep-based only; in practice returns no matches for real incident text |
 | INV-4 | Root-cause hypotheses | 📋 | `root_cause` is always `None` |
 | INV-5 | Rule-based investigation run | ✅ | `services/investigation_service.py` `run_investigation` (synchronous) |

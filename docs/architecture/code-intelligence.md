@@ -24,7 +24,7 @@ flowchart LR
 | Module | Output | Notes |
 |---|---|---|
 | `repository.py` `RepositoryScanner` | `RepositoryFile(path, absolute_path, extension, size_bytes)` sorted by path | Skips symlinks, default ignored dirs, root `.gitignore` matches, unknown extensions, files > 1 MB. Walks the whole tree with `rglob` before filtering, so it is slow when `node_modules`/`.venv` exist (16 s for the lab repo) |
-| `parser.py` `PythonParser` | `ParseResult(entities, imports, calls, has_errors)` | Entities: `class`, `function`, `method` with `parent`, lines, source text, raw parameter strings, `is_async`. Calls: `caller` (enclosing function path, or `None` at module/class level), `callee` text, line/column. Imports: `ImportEntity` (`module`, names with aliases, `is_relative`) |
+| `parser.py` `PythonParser` | `ParseResult(entities, imports, calls, has_errors, module_docstring)` | Entities: `class`, `function`, `method` with `parent`, lines, source text, raw parameter strings, `is_async`, plus the [tiered-reading fields](#tiered-reading-fields) (docstring, signature, decorators, routes, `source_hash`). Calls: `caller` (enclosing function path, or `None` at module/class level), `callee` text, line/column. Imports: `ImportEntity` (`module`, names with aliases, `is_relative`) |
 | `structure.py` | Dataclasses `PythonSourceRoot(path, confidence, reason)`, `PythonPackage`, `PythonModuleFile`, `PythonProjectStructure` | |
 | `structure_detector.py` | Source roots (directories containing top-level `__init__.py` packages, confidence 0.85), packages, modules, warnings | Namespace packages are not detected |
 | `modules.py` `ModuleIndexer` | `ModuleIndex` (name → module, file → module, duplicates) | `find_by_name` returns `None` for ambiguous (duplicate) names |
@@ -36,6 +36,28 @@ flowchart LR
 `Symbol.id` is the **canonical symbol ID** `<module>:<qualified_name>`, for example `incidentops_lab_api.services.order_service:OrderService.create`. `qualified_name` is file-local (`Class.method`, `outer.inner`); `module` comes from the `ModuleIndex`. Files outside every source root (tests, scripts, migrations) have no module name, so their symbols use the path instead: `tests/test_orders.py:test_create`. The graph prefixes `<repo>:` ([knowledge-graph.md](knowledge-graph.md#nodes)).
 
 `SymbolIndex.find_by_id(id)` returns the symbol, or `None` when the ID is absent or ambiguous. A name defined twice in the same scope (conditional definitions, redefinitions) gives a duplicate ID; these are listed in `SymbolIndex.duplicate_ids` and Step 5 must decide how to store them.
+
+## Tiered-reading fields
+
+Extracted by `PythonParser` (plan Step 3) on every `CodeEntity` and copied onto `Symbol` (as tuples; excluded from `Symbol` equality). All are deterministic and source-derived.
+
+| Field | Content |
+|---|---|
+| `docstring` | First statement of the body if it is a plain string literal, evaluated with `ast.literal_eval` and cleaned with `inspect.cleandoc`. f-strings, bytes and later strings are not docstrings; an empty docstring is `None`. Module docstrings: `ParseResult.module_docstring` |
+| `signature` | One line: `async def create(self, payload: OrderCreate, *, retries: int = 3) -> Order` or `class Order(Base, metaclass=Meta)`. Multi-line parameter lists are collapsed, comments and trailing commas dropped |
+| `return_annotation` | Return annotation text, or `None` |
+| `decorators` | Decorator texts without `@`, in source order, collapsed to one line: `router.post("/checkout", status_code=201)` |
+| `routes` | `RouteInfo(method, path, router)` with `.route` → `"POST /orders/checkout"`. See below |
+| `source_hash` | SHA-256 of the definition's text **including its decorators**. Independent of position in the file; changes when the body, signature or a decorator changes. Step 6 caches summaries by it. A class hash covers its methods |
+
+**Routes.** Recorded only when certain (ambiguous relationships are never facts):
+
+- The decorator is `@<recv>.get|post|put|patch|delete|head|options|trace|websocket(path)` or `@<recv>.api_route(path, methods=[...])` (default `GET`) on a module-level function.
+- `<recv>` is assigned at module level in the **same file** from `APIRouter(...)` or `FastAPI(...)`. Routers imported from another file are not followed.
+- The path (first positional argument or `path=`) and the router's `prefix=` are literals. A dynamic path or prefix records no route.
+- `path` is the router prefix plus the decorator path: `APIRouter(prefix="/orders")` + `@router.get("")` → `GET /orders`. **Prefixes added at `app.include_router(router, prefix="/api/v1")` are not applied** (cross-file); callers match request paths by suffix until the graph writer resolves them.
+
+The decorator text is always kept in `decorators`, even when no route is recorded.
 
 ## Resolved calls
 
@@ -86,18 +108,18 @@ Most unresolved calls are library calls (`db.execute`, `client.get`, `router.pos
 | ✅ Path identity mismatch (B1) | Fixed 2026-12-11 (Step 2): repository-relative POSIX paths everywhere. Covered by the analyzer test on `tests/fixtures/sample_repo` |
 | Duplicate module naming | `PythonProjectStructure.modules` and `ModuleIndex` compute module names independently; downstream uses only `ModuleIndex`, which is the source of truth |
 | Duplicate symbol IDs | Redefinitions in one scope share an ID (`SymbolIndex.duplicate_ids`) |
-| Not extracted | Decorators (so FastAPI route → handler links are lost; decorator calls are attributed to the enclosing scope), base classes, docstrings, return types, module-level variables, type inference for `obj.method()` |
+| Not extracted | Base classes as separate facts (only in the class signature), module-level variables, type inference for `obj.method()`. Decorator calls are still attributed to the enclosing scope as call sites |
+| Route prefixes | `include_router(..., prefix=...)` prefixes and routers imported from other files are not resolved (see [routes](#tiered-reading-fields)) |
 | Not resolved | Re-exports via `__init__`, inheritance/`super()`, calls on instances (`obj.method()`), chained calls (`select(X).where(...)`) |
 | Language support | Python only |
 | Separate grep search | `services/evidence_service.py` scans the repo independently with its own ignore list |
 
 ## Planned for the MVP
 
-From [plan.md](../../plan.md). 📋 Not implemented. (Step 2, identity and resolution, ✅ done 2026-12-11; described above.)
+From [plan.md](../../plan.md). 📋 Not implemented. (Step 2, identity and resolution, and Step 3, tiered-reading fields, ✅ done 2026-12-11; described above.)
 
 | Step | Change |
 |---|---|
-| 3 | Extract docstrings (module, class, function), a clean signature string, decorators, FastAPI route strings on handlers, and a `source_hash` per symbol |
 | 5 | Results written to Neo4j ([knowledge-graph.md](knowledge-graph.md#mvp-schema-decided)) |
 | 6 | LLM summaries for symbols without a useful docstring, cached by `source_hash` and marked `summary_source: "llm"` |
 

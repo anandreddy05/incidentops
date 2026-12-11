@@ -38,7 +38,7 @@ Decided 2026-12-11 for [plan.md](../../plan.md) Steps 5–6. 📋 Not implemente
 | `Repository` | repository name (for example `incidentops-lab`) | `path`, `ingested_at`, `commit_sha` (recorded, not used for identity) |
 | `File` | `<repo>:<repo-relative POSIX path>` | `path`, `module` |
 | `Class` | `<repo>:<module>:<qualified_name>` | `name`, `file`, `start_line`, `end_line`, `signature`, `docstring`, `summary`, `summary_source`, `source_hash` |
-| `Function` | `<repo>:<module>:<qualified_name>` | as `Class`, plus `is_method`, `is_async`, `decorators`, `route` (for FastAPI handlers) |
+| `Function` | `<repo>:<module>:<qualified_name>` | as `Class`, plus `is_method`, `is_async`, `decorators`, `routes` (list of `"METHOD /path"` strings for FastAPI handlers) |
 
 The symbol ID without the `<repo>:` prefix (`<module>:<qualified_name>`) is the canonical symbol ID used in Postgres evidence.
 
