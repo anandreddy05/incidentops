@@ -16,6 +16,27 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+  
+  neo4j:
+    image: neo4j:5.26.35-community
+    container_name: incidentops-neo4j
+    restart: unless-stopped
+    environment:
+      NEO4J_AUTH: ${NEO4J_AUTH}
+      HEALTHCHECK_PASSWORD: ${NEO4J_PASSWORD}
+    ports:
+      - "7474:7474"
+      - "7687:7687"
+    volumes:
+      - incidentops_neo4j_data:/data
+      - incidentops_neo4j_logs:/logs
+    healthcheck:
+      test: ["CMD-SHELL", "cypher-shell -u neo4j -p \"$${HEALTHCHECK_PASSWORD}\" 'RETURN 1' || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
 
 volumes:
   incidentops_postgres_data:
+  incidentops_neo4j_data:
+  incidentops_neo4j_logs:
