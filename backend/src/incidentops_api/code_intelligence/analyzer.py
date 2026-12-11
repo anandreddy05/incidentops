@@ -15,7 +15,6 @@ from incidentops_api.code_intelligence.repository import (
 )
 from incidentops_api.code_intelligence.structure import (
     PythonProjectStructure,
-    PythonSourceRoot,
 )
 from incidentops_api.code_intelligence.structure_detector import (
     PythonProjectStructureDetector,

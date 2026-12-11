@@ -5,15 +5,15 @@ Run everything from `backend/`. Tooling: pytest 9.2.0, Ruff 0.17.6, httpx (for F
 ## Commands
 
 ```bash
-uv run pytest -v                       # full suite (needs Neo4j running, see below)
+uv run pytest -v                       # full suite; needs no Docker services
 uv run pytest tests/test_symbols.py    # one file
 uv run ruff check src tests            # lint
 uv run ruff format --check src tests   # formatting check
 ```
 
-There is no Ruff or pytest configuration in `pyproject.toml` and no `ruff.toml`. Ruff runs with its own defaults, which in the installed version include import sorting (`I`) and pyupgrade (`UP`) rules.
+`pyproject.toml` has a `[tool.pytest.ini_options]` section that registers markers (`neo4j`). There is no Ruff configuration; Ruff runs with its own defaults, which in the installed version include import sorting (`I`), pyupgrade (`UP`) and blind-except (`BLE`) rules.
 
-## Test suite layout (98 tests)
+## Test suite layout (101 tests)
 
 | File | Tests | Needs services? | Covers |
 |---|---|---|---|
@@ -25,27 +25,26 @@ There is no Ruff or pytest configuration in `pyproject.toml` and no `ruff.toml`.
 | `test_repository_scanner.py` | 6 | no | `RepositoryScanner` |
 | `test_analyzer.py` | 5 | no | `RepositoryAnalyzer` (does **not** assert call resolution) |
 | `test_evidence_service.py` | 4 | no | grep search (monkeypatched settings) |
-| `test_incidents_api.py` | 7 | **Neo4j** | incidents and events API |
-| `test_investigations.py` | 4 | **Neo4j** | investigation API (source search stubbed) |
-| `test_health.py` | 1 | — | 🐞 outdated, fails |
+| `test_incidents_api.py` | 7 | no | incidents and events API |
+| `test_investigations.py` | 4 | no | investigation API (source search stubbed) |
+| `test_health.py` | 4 | no | `/health` healthy / degraded / unhealthy, startup without Neo4j |
 
 `test_llm.py` contains no tests. It is a manual script that calls the live LLM provider.
 
 ## How API tests work
 
-API tests build an in-memory **SQLite** engine (`StaticPool`), run `Base.metadata.create_all`, override `get_db` via `app.dependency_overrides` and use `with TestClient(app)`. Entering the context runs the app lifespan, which **connects to the real Neo4j** from `.env`. Consequences:
+API tests build an in-memory **SQLite** engine (`StaticPool`), run `Base.metadata.create_all`, override `get_db` via `app.dependency_overrides` and use `with TestClient(app)`, which runs the app lifespan.
 
-- Without Docker or Neo4j, these tests hang or error. To run only service-free tests, select the files in the table above.
+- `tests/conftest.py` has an autouse fixture that makes `neo4j_connection.try_connect` return `False`, so every test runs as if Neo4j were down, whether or not Docker is up. Tests that need the real graph are marked `@pytest.mark.neo4j` and keep the real connection.
+- `test_health.py` monkeypatches `main.check_postgres` / `main.check_neo4j`. Import the module with `importlib.import_module("incidentops_api.main")`: the package also exports a stub function named `main` that shadows `from incidentops_api import main`.
 - PostgreSQL-specific behaviour and Alembic migrations are not exercised by tests.
-- `test_health.py` uses `TestClient(app)` without a context manager, so the lifespan never runs, the Neo4j driver is uninitialized, and it gets 503. It also asserts the old body `{"status": "ok"}`.
 
 ## Known test gaps
 
-- Three tests in `test_symbols.py` (`test_resolves_function_from_enclosing_scope`, `test_does_not_resolve_function_from_unrelated_nested_scope`, `test_resolves_nearest_function_when_name_is_shadowed`) define source strings but contain no assertions. They pass vacuously. Ruff flags them as F841.
 - No end-to-end analyzer test on a multi-file repository with cross-file calls. This is how the path identity bug went unnoticed.
 - No tests for Neo4j, the LLM factory, the LangGraph agent or the tools.
 
-Planned conventions (plan Steps 0, 1, 5): service-free tests never need Docker; Neo4j integration tests are marked and skipped when Neo4j is unreachable; live LLM tests are marked `live` and skipped by default; agent tests use a fake chat model.
+Conventions: the suite never needs Docker (done in Step 0). Planned (Steps 1, 5): Neo4j integration tests are marked `neo4j` and skipped when Neo4j is unreachable; live LLM tests are marked `live` and skipped by default; agent tests use a fake chat model.
 
 ## Writing tests
 

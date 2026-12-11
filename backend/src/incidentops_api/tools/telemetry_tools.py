@@ -55,4 +55,3 @@ def get_incident_context(
         "retrieved_at": datetime.now().isoformat(),
         "event_limit": 100,
     }
-

@@ -54,7 +54,7 @@ Maps README capabilities ([requirements](requirements.md) IDs) to the code as of
 
 | Req | Capability | Status | Where / notes |
 |---|---|---|---|
-| KG-* | Neo4j service and driver | 🔌 | `docker-compose.yml`, `core/neo4j.py`; connected at startup, used only by `/health` |
+| KG-* | Neo4j service and driver | 🔌 | `docker-compose.yml`, `core/neo4j.py`; optional at startup (app runs degraded without it), used only by `/health` |
 | KG-1…6 | Schema, writes, provenance, incident links, retrieval | 📋 | Database contained 0 nodes when inspected (2026-12-10) |
 
 ## Agent execution and HITL

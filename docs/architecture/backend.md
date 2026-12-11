@@ -41,7 +41,7 @@ All under `/api/v1` except health. Defined in `api.py` and `main.py`.
 | POST | `/incidents/{incident_id}/investigations` | Create a `pending` investigation |
 | GET | `/incidents/{incident_id}/investigations` | List investigations |
 | POST | `/investigations/{investigation_id}/run` | Run rule-based investigation synchronously |
-| GET | `/health` | Checks PostgreSQL and Neo4j; 503 if either fails |
+| GET | `/health` | `healthy` (200), `degraded` when Neo4j is unavailable (200), `unhealthy` when PostgreSQL is down (503). Body: `status` plus per-dependency `dependencies` |
 
 There is no authentication or authorization on any endpoint.
 
@@ -81,7 +81,9 @@ Settings are read at import time in `main.py` and `db/session.py` (engine is cre
 
 ## Lifespan and health
 
-`main.lifespan` calls `neo4j_connection.connect()`, which raises if `NEO4J_PASSWORD` is unset or Neo4j is unreachable — **the app does not start without Neo4j**. `/health` runs a sync `SELECT 1` and an async Neo4j `RETURN 1`.
+**Neo4j is optional at startup** (decided in plan Step 0). `main.lifespan` calls `neo4j_connection.try_connect()`, which logs a warning and returns `False` if `NEO4J_PASSWORD` is unset or Neo4j is unreachable; the app still starts and incident/event intake works. Driver timeouts are short (connect 3 s, acquisition 5 s) so a missing Neo4j never stalls startup. Code that needs the graph must check `neo4j_connection.is_connected` (or call `try_connect`) rather than assume a driver.
+
+`/health` runs the PostgreSQL `SELECT 1` in the threadpool (`check_postgres`, off the event loop) and `check_neo4j`, which reconnects if needed (so Neo4j can start after the API) and is capped at 3 s overall. PostgreSQL is required: if it fails the status is `unhealthy` with 503. Neo4j down gives `degraded` with 200.
 
 ## Planned MVP additions
 

@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from incidentops_api.db.session import SessionLocal
 
 
-def get_db() -> Generator[Session, None, None]:
+def get_db() -> Generator[Session]:
     db = SessionLocal()
 
     try:

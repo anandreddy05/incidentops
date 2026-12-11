@@ -167,8 +167,7 @@ class SymbolResolver:
         class_candidates = [
             symbol
             for symbol in index.find_by_file(call.file_path)
-            if symbol.entity_type == "class"
-            and symbol.qualified_name == class_path
+            if symbol.entity_type == "class" and symbol.qualified_name == class_path
         ]
 
         # If called from inside a class, also allow a class name
@@ -212,6 +211,46 @@ class SymbolResolver:
         ]
 
         return methods[0] if len(methods) == 1 else None
+
+    def _resolve_lexical_function(
+        self,
+        call: FunctionCall,
+        index: SymbolIndex,
+    ) -> Symbol | None:
+        """Resolve a bare-name call to a function in the same file.
+
+        Follows Python's lexical scoping: search the caller's own scope,
+        then each enclosing function scope outward, then module level.
+        Class bodies are not enclosing scopes for the functions inside
+        them, so they are skipped. The nearest scope that defines the
+        name wins; more than one match in that scope is ambiguous.
+        """
+        file_symbols = index.find_by_file(call.file_path)
+        class_scopes = {
+            symbol.qualified_name
+            for symbol in file_symbols
+            if symbol.entity_type == "class"
+        }
+        functions = [
+            symbol
+            for symbol in index.find_by_name(call.callee)
+            if symbol.file_path == call.file_path and symbol.entity_type == "function"
+        ]
+
+        scopes: list[str | None] = []
+        scope = call.caller
+        while scope:
+            if scope not in class_scopes:
+                scopes.append(scope)
+            scope = scope.rpartition(".")[0]
+        scopes.append(None)
+
+        for scope in scopes:
+            candidates = [symbol for symbol in functions if symbol.parent == scope]
+            if candidates:
+                return candidates[0] if len(candidates) == 1 else None
+
+        return None
 
     def _resolve_call(
         self,
@@ -313,27 +352,7 @@ class SymbolResolver:
 
         # Case 3: Same-file declaration fallback.
         if not matching_bindings and "." not in call.callee:
-            candidates = [
-                symbol
-                for symbol in index.find_by_name(call.callee)
-                if symbol.file_path == call.file_path
-                and symbol.entity_type == "function"
-                and (
-                    # Module-level functions are visible throughout
-                    # the module, including inside other functions.
-                    symbol.parent is None
-
-                    # Nested functions are only resolved from their
-                    # immediate enclosing function for now.
-                    or (
-                        call.caller is not None
-                        and symbol.parent == call.caller
-                    )
-                )
-            ]
-
-            if len(candidates) == 1:
-                resolved_symbol = candidates[0]
+            resolved_symbol = self._resolve_lexical_function(call, index)
 
         return ResolvedCall(
             caller=call.caller,

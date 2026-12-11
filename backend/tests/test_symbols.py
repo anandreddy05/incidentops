@@ -749,6 +749,14 @@ def outer():
         helper()
 """
 
+    result = PythonParser().parse_source(source.encode(), "scopes.py")
+    index = SymbolResolver().build_index([result])
+
+    call = next(call for call in index.resolved_calls if call.callee == "helper")
+
+    assert call.is_resolved is True
+    assert call.resolved_symbol.qualified_name == "outer.helper"
+
 
 def test_does_not_resolve_function_from_unrelated_nested_scope():
     source = """
@@ -759,6 +767,14 @@ def first():
 def second():
     helper()
 """
+
+    result = PythonParser().parse_source(source.encode(), "scopes.py")
+    index = SymbolResolver().build_index([result])
+
+    call = next(call for call in index.resolved_calls if call.callee == "helper")
+
+    assert call.is_resolved is False
+    assert call.resolved_symbol is None
 
 
 def test_resolves_nearest_function_when_name_is_shadowed():
@@ -773,3 +789,11 @@ def outer():
     def inner():
         process()
 """
+
+    result = PythonParser().parse_source(source.encode(), "scopes.py")
+    index = SymbolResolver().build_index([result])
+
+    call = next(call for call in index.resolved_calls if call.callee == "process")
+
+    assert call.is_resolved is True
+    assert call.resolved_symbol.qualified_name == "outer.process"

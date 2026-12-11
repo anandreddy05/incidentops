@@ -37,3 +37,8 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.6",
 ]
+
+[tool.pytest.ini_options]
+markers = [
+    "neo4j: needs a running Neo4j (uses the real connection instead of the unavailable stub)",
+]

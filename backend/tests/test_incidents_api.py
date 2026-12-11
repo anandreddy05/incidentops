@@ -1,12 +1,12 @@
 import pytest
 from fastapi.testclient import TestClient
-from incidentops_api.db.base import Base
-from incidentops_api.db.dependencies import get_db
-from incidentops_api.main import app
-from incidentops_api.models import Incident
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
+
+from incidentops_api.db.base import Base
+from incidentops_api.db.dependencies import get_db
+from incidentops_api.main import app
 
 
 @pytest.fixture

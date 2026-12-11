@@ -10,7 +10,7 @@ class IncidentCreate(BaseModel):
     description: str | None = None
     severity: str = "medium"
     source: str = "unknown"
-    
+
 
 class IncidentUpdate(BaseModel):
     status: Literal["open", "investigating", "resolved", "closed"] | None = None

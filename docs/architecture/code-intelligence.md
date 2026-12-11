@@ -37,7 +37,7 @@ Applied in order; a call stays unresolved unless exactly one candidate matches:
 2. `A.B.x()` → method on a class in the same file (also relative to the caller's enclosing class).
 3. `mod.x()` → symbol `x` in the file of a unique module-import binding whose local name prefixes the callee.
 4. `x()` → symbol bound by a unique `from … import x [as …]`.
-5. `x()` with no binding → module-level function in the same file, or a nested function whose parent is the caller.
+5. `x()` with no binding → function in the same file, by Python lexical scoping (`_resolve_lexical_function`): the caller's own scope, then each enclosing function outward, then module level. Class bodies are skipped (methods do not see class-level names). The nearest scope that defines `x` wins, so shadowing resolves to the inner function; two definitions in that scope are ambiguous.
 
 Design property worth preserving: **ambiguity yields "unresolved", never a guess.** Missing: the candidates and reason are not recorded.
 

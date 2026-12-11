@@ -46,16 +46,15 @@ cd backend
 uv sync --dev
 uv run alembic upgrade head
 uv run uvicorn incidentops_api.main:app --reload
-uv run pytest -v                             # API tests need Neo4j running
+uv run pytest -v                             # needs no Docker services
 uv run ruff check src tests
 ```
 
 ## Gotchas
 
-- The app and API tests **require a live Neo4j**. With Docker down, pytest hangs.
+- Neo4j is optional: the app starts without it (`/health` → `degraded`), and tests stub it as unavailable (`tests/conftest.py`). Graph code must check `neo4j_connection.is_connected`.
 - API tests use SQLite, not Postgres.
 - `RepositoryAnalyzer` has a path-identity bug that breaks cross-file call resolution. See [code-intelligence.md](docs/architecture/code-intelligence.md#known-issues-and-limits).
-- Much of the code is uncommitted. Check `git status` before large refactors.
 - Changes to `incidentops-lab` (stack traces in events, CI workflow, planted bugs) are made by its owner or with explicit approval. Its tests need the lab's own test Postgres (port 5434).
 - `Look.md` is an old sketch, superseded by `plan.md`.
 - Never reset databases, delete volumes or write to the target repo without explicit approval.

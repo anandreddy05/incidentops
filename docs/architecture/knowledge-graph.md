@@ -7,7 +7,7 @@
 | Item | Status |
 |---|---|
 | Service | ✅ `neo4j:5.26.35-community` in `docker-compose.yml`, ports 7474 (HTTP) and 7687 (Bolt), volumes for data and logs |
-| Driver | ✅ `core/neo4j.py` `Neo4jConnection` (async `neo4j` driver), connected in app lifespan |
+| Driver | ✅ `core/neo4j.py` `Neo4jConnection` (async `neo4j` driver), connected in app lifespan if available. Optional: check `is_connected` before use |
 | Usage | 🔌 Only `/health` runs `RETURN 1` |
 | Schema, constraints, indexes | 📋 None. Inspection on 2026-12-10 found 0 nodes and only Neo4j's default lookup indexes |
 | Writers / queries | 📋 None. MVP schema decided below |

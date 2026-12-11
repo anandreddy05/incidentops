@@ -1,8 +1,10 @@
+import asyncio
 import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, status
+from fastapi import FastAPI, Response, status
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import text
 
 from incidentops_api.api import router as incidents_router
@@ -16,24 +18,24 @@ configure_logging(settings.log_level)
 
 logger = logging.getLogger(__name__)
 
+NEO4J_HEALTH_TIMEOUT_SECONDS = 3.0
+
 
 @asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
+async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     logger.info("IncidentOps API starting")
 
-    try:
-        await neo4j_connection.connect()
+    # Neo4j is optional: intake and investigations work without it,
+    # and /health reports the graph as unavailable.
+    if await neo4j_connection.try_connect():
         logger.info("Neo4j connection established")
+    else:
+        logger.warning("Starting without Neo4j; knowledge graph features disabled")
 
+    try:
         yield
-
-    except Exception:
-        logger.exception("Application startup or runtime failed")
-        raise
-
     finally:
         await neo4j_connection.close()
-        logger.info("Neo4j connection closed")
         logger.info("IncidentOps API shutting down")
 
 
@@ -47,40 +49,52 @@ app = FastAPI(
 app.include_router(incidents_router)
 
 
-@app.get("/health", tags=["Health"])
-async def health_check() -> dict:
-    dependencies = {}
-
-    # PostgreSQL health check
+def check_postgres() -> bool:
+    """Blocking check; call it off the event loop."""
     try:
         with engine.connect() as connection:
             connection.execute(text("SELECT 1"))
-        dependencies["postgresql"] = "healthy"
     except Exception:
         logger.exception("PostgreSQL health check failed")
-        dependencies["postgresql"] = "unhealthy"
+        return False
 
-    # Neo4j health check
+    return True
+
+
+async def check_neo4j() -> bool:
+    """Reconnects if needed, so Neo4j can be started after the API."""
     try:
-        async with neo4j_connection.driver.session() as session:
-            await session.run("RETURN 1")
-        dependencies["neo4j"] = "healthy"
+        async with asyncio.timeout(NEO4J_HEALTH_TIMEOUT_SECONDS):
+            if not await neo4j_connection.try_connect():
+                return False
+            await neo4j_connection.driver.verify_connectivity()
+    except TimeoutError:
+        logger.warning("Neo4j health check timed out")
+        return False
     except Exception:
         logger.exception("Neo4j health check failed")
-        dependencies["neo4j"] = "unhealthy"
+        return False
 
-    is_healthy = all(value == "healthy" for value in dependencies.values())
+    return True
 
-    if not is_healthy:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail={
-                "status": "unhealthy",
-                "dependencies": dependencies,
-            },
-        )
 
-    return {
-        "status": "healthy",
-        "dependencies": dependencies,
+@app.get("/health", tags=["Health"])
+async def health_check(response: Response) -> dict:
+    postgres_ok = await run_in_threadpool(check_postgres)
+    neo4j_ok = await check_neo4j()
+
+    dependencies = {
+        "postgresql": "healthy" if postgres_ok else "unhealthy",
+        "neo4j": "healthy" if neo4j_ok else "unavailable",
     }
+
+    if not postgres_ok:
+        # PostgreSQL is required; the API cannot serve requests without it.
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+        overall = "unhealthy"
+    elif not neo4j_ok:
+        overall = "degraded"
+    else:
+        overall = "healthy"
+
+    return {"status": overall, "dependencies": dependencies}

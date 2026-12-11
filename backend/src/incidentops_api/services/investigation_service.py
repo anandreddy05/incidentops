@@ -1,10 +1,11 @@
 import uuid
 from datetime import UTC, datetime
 
-from incidentops_api.models import Incident, Investigation, TelemetryEvent
-from incidentops_api.services.evidence_service import search_source_code
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+
+from incidentops_api.models import Incident, Investigation, TelemetryEvent
+from incidentops_api.services.evidence_service import search_source_code
 
 
 def serialize_event(event: TelemetryEvent) -> dict:

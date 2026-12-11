@@ -19,9 +19,9 @@ Copy `.env.example` to `.env` at the **repository root** (both Compose and `core
 | Variable | Used by | Notes |
 |---|---|---|
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | Compose `postgres` service | |
-| `DATABASE_URL` | backend, Alembic | **Missing from `.env.example`.** Format: `postgresql+psycopg://<user>:<password>@localhost:5435/<db>` (Compose maps 5435 → 5432). Default in code points to port 5435 with a placeholder password |
-| `NEO4J_AUTH` | Compose `neo4j` service | **Missing from `.env.example`.** Format `neo4j/<password>` |
-| `NEO4J_PASSWORD` | backend; Compose healthcheck | **Missing from `.env.example`.** Must match `NEO4J_AUTH`. Required: the app will not start without it |
+| `DATABASE_URL` | backend, Alembic | Format: `postgresql+psycopg://<user>:<password>@localhost:5435/<db>` (Compose maps 5435 → 5432). Default in code points to port 5435 with a placeholder password |
+| `NEO4J_AUTH` | Compose `neo4j` service | Format `neo4j/<password>` |
+| `NEO4J_PASSWORD` | backend; Compose healthcheck | Must match `NEO4J_AUTH`. If unset, the app starts without the graph and `/health` reports `degraded` |
 | `NEO4J_URI`, `NEO4J_USERNAME` | backend | Optional; defaults `bolt://localhost:7687`, `neo4j` |
 | `EVIDENCE_REPO_PATH` | `evidence_service` | Absolute path to the target repository, for example a local `incidentops-lab` checkout |
 | `LLM_PROVIDER`, `LLM_MODEL`, `SARVAM_API_KEY`, `OPENAI_API_KEY` | `core/llm.py` | Only needed for the (unintegrated) agent |
@@ -47,7 +47,7 @@ uv run uvicorn incidentops_api.main:app --reload
 |---|---|
 | `docker compose config --services` | Run; lists `neo4j`, `postgres` |
 | `uv run alembic current` / `history` / `check` | Run with DB up (2026-12-10): at head `8673899e0321`, no drift |
-| `uvicorn …` | **Not executed.** The app module imports successfully. App startup via TestClient lifespan succeeded when Neo4j was running |
+| `uvicorn …` | Run 2026-12-11: starts with Neo4j up (`/health` → `healthy`) and with Neo4j unreachable (`/health` → `degraded`, 200, ~3 s) |
 | `uv sync --dev` | Not executed (environment already synced) |
 
 Once running: API `http://127.0.0.1:8000`, Swagger `/docs`, health `/health`.
@@ -73,7 +73,7 @@ Planned lab changes, made by its owner ([plan.md](../../plan.md)): send exceptio
 
 ## Pitfalls
 
-- **Neo4j is mandatory at startup**, including for API tests (see [testing.md](testing.md)). If Docker is down, `uv run pytest` hangs on the API tests instead of failing fast.
+- Neo4j is optional at startup; without it, graph features are unavailable and `/health` reports `degraded`. Tests never need it (see [testing.md](testing.md)).
 - The Compose `neo4j` service needs both `NEO4J_AUTH` and `NEO4J_PASSWORD`; keep them consistent.
 - PostgreSQL is on host port **5435**, not 5432.
 - Settings are cached (`lru_cache`). Restart the process after editing `.env`.

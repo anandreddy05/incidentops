@@ -155,8 +155,6 @@ class PythonParser:
                 source_bytes,
             )
 
-            qualified_name = name
-
             parameters = self._extract_parameters(
                 node.child_by_field_name("parameters"),
                 source_bytes,

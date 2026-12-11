@@ -14,4 +14,3 @@ def search_repository(query: str) -> list[dict]:
         query=query,
         max_results=10,
     )
-

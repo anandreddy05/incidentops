@@ -18,7 +18,6 @@ from incidentops_api.schemas.incident import (
     IncidentUpdate,
 )
 from incidentops_api.schemas.investigation import (
-    InvestigationCreate,
     InvestigationResponse,
 )
 from incidentops_api.services.investigation_service import (

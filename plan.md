@@ -55,19 +55,21 @@ Milestone A alone is a complete resume project. Do not start B until A is demoab
 
 ## Milestone A: Investigation
 
-### Step 0: Baseline ⬜
+### Step 0: Baseline ✅
 
 **Goal:** committed work, a green suite that never hangs, correct config.
 
-- [ ] Commit the uncommitted work in logical commits (code intelligence, agents/tools/LLM, Neo4j, docs).
-- [ ] Fix `test_health.py` (B2): use `with TestClient(app)`, assert the current body.
-- [ ] Add assertions to the three empty tests in `test_symbols.py` (B3).
-- [ ] `uv run ruff check src tests --fix`, fix the rest, `ruff format`.
-- [ ] Complete `.env.example` (B9): `DATABASE_URL`, `NEO4J_AUTH`, `NEO4J_URI`, `NEO4J_USERNAME`, `NEO4J_PASSWORD`.
-- [ ] Make Neo4j optional at startup (B4): app starts and ingests events when Neo4j is down; `/health` reports it degraded. API tests no longer need Neo4j.
-- [ ] Fix the blocking DB call in async `/health` (B5).
+- [x] Commit the uncommitted work in logical commits (code intelligence, agents/tools/LLM, Neo4j, docs).
+- [x] Fix `test_health.py` (B2): use `with TestClient(app)`, assert the current body.
+- [x] Add assertions to the three empty tests in `test_symbols.py` (B3).
+- [x] `uv run ruff check src tests --fix`, fix the rest, `ruff format`.
+- [x] Complete `.env.example` (B9): `DATABASE_URL`, `NEO4J_AUTH`, `NEO4J_URI`, `NEO4J_USERNAME`, `NEO4J_PASSWORD`.
+- [x] Make Neo4j optional at startup (B4): app starts and ingests events when Neo4j is down; `/health` reports it degraded. API tests no longer need Neo4j.
+- [x] Fix the blocking DB call in async `/health` (B5).
 
 **Done when:** with Docker stopped, `uv run pytest` completes and passes; ruff is clean; `uvicorn` starts and `/health` responds.
+
+**Verified 2026-12-11:** 101 passed in ~5 s with Neo4j and Postgres pointed at closed ports (tests stub Neo4j as unavailable, so Docker is never needed); ruff check and format clean; `uvicorn` started against an unreachable Neo4j and `/health` returned `degraded` (200). The three empty resolver tests exposed missing lexical-scope resolution, which was implemented.
 
 ### Step 1: LLM provider check ⬜
 

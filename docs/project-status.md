@@ -4,11 +4,11 @@
 
 ## Current plan step
 
-**Step 0: Baseline** (not started). Scope decided 2026-12-11: build the core incident flow as an MVP; onboarding features, revisions, auth and deployment are deferred.
+**Step 1: LLM provider check** (not started). Step 0 (baseline) ✅ 2026-12-11. Scope decided 2026-12-11: build the core incident flow as an MVP; onboarding features, revisions, auth and deployment are deferred.
 
 ## Summary
 
-IncidentOps is an early-stage backend. Measured against the README vision it is roughly 10–15% done; against the MVP in [plan.md](../plan.md) nothing beyond the baseline has started. Incident and telemetry intake work end to end with `incidentops-lab`. A well-tested Tree-sitter parser exists but is not integrated. Neo4j is connected but empty. No API calls an LLM. There is no frontend.
+IncidentOps is an early-stage backend. Measured against the README vision it is roughly 10–15% done; against the MVP in [plan.md](../plan.md) the baseline (Step 0) is done. Incident and telemetry intake work end to end with `incidentops-lab`. A well-tested Tree-sitter parser exists but is not integrated. Neo4j is connected but empty. No API calls an LLM. There is no frontend.
 
 ## Working (verified)
 
@@ -17,8 +17,8 @@ IncidentOps is an early-stage backend. Measured against the README vision it is 
 | Incident CRUD (no delete), event ingestion with 5xx grouping | 7 API tests passed on 2026-12-10 (SQLite + live Neo4j). Live DB held 5 incidents and 8 events posted by the lab |
 | Rule-based investigation create, list and run | 4 API tests passed on 2026-12-10. 2 completed investigations in the live DB |
 | PostgreSQL schema and migrations | `alembic current` at head `8673899e0321`, and `alembic check` found no drift (2026-12-10) |
-| Neo4j connectivity | Driver connected. A Cypher count query returned 0 nodes (2026-12-10) |
-| Python parsing, structure detection, module/import/symbol unit behaviour | 86 service-free tests passed on 2026-12-11 |
+| Neo4j connectivity | Driver connected. A Cypher count query returned 0 nodes (2026-12-10). Optional at startup: `uvicorn` with Neo4j unreachable started and `/health` returned `degraded` (2026-12-11) |
+| Python parsing, structure detection, module/import/symbol unit behaviour (incl. lexical-scope call resolution) | Full suite, 101 tests, passed on 2026-12-11 without Docker services |
 
 ## Partially complete
 
@@ -41,14 +41,14 @@ IncidentOps is an early-stage backend. Measured against the README vision it is 
 | # | Issue | Location | Plan |
 |---|---|---|---|
 | B1 | 🐞 Absolute vs relative path mismatch breaks relative imports and all cross-file call resolution. On the lab repo: 36 of 1,086 calls resolved, all same-file | `code_intelligence/analyzer.py` | Step 2 |
-| B2 | 🐞 `test_health.py` fails: lifespan not run, and it expects an outdated response body | `tests/test_health.py` | Step 0 |
-| B3 | 🐞 Three resolver tests have no assertions | `tests/test_symbols.py` ≈ lines 742–775 | Step 0 |
-| B4 | App startup and API tests require a live Neo4j. Tests hang when Docker is down | `main.py` lifespan | Step 0 |
-| B5 | Blocking sync DB call inside async `/health` | `main.py` | Step 0 |
+| B2 | ✅ Fixed 2026-12-11: uses `with TestClient(app)`, covers healthy/degraded/unhealthy | `tests/test_health.py` | Step 0 |
+| B3 | ✅ Fixed 2026-12-11: assertions added; lexical-scope resolution implemented so they pass | `tests/test_symbols.py`, `symbols.py` | Step 0 |
+| B4 | ✅ Fixed 2026-12-11: Neo4j optional at startup, short driver timeouts, tests stub it | `main.py`, `core/neo4j.py`, `tests/conftest.py` | Step 0 |
+| B5 | ✅ Fixed 2026-12-11: PostgreSQL check runs in the threadpool | `main.py` | Step 0 |
 | B6 | Investigations run synchronously in the request. `running` is never committed and `failed` is never set | `services/investigation_service.py` | Step 8 |
 | B7 | Race on fingerprint deduplication (no unique constraint). Raw `path` fallback can explode the incident count | `api.py` `ingest_event` | Deferred |
 | B8 | No enums or check constraints for status and severity. `findings` is untyped JSON | `models.py` | Deferred |
-| B9 | `.env.example` is missing `DATABASE_URL`, `NEO4J_AUTH`, `NEO4J_PASSWORD`, `NEO4J_URI`, `NEO4J_USERNAME` | `.env.example` | Step 0 |
+| B9 | ✅ Fixed 2026-12-11: all variables present | `.env.example` | Step 0 |
 | B10 | Duplicate module-naming logic. An empty source-root list yields an empty module index | `structure_detector.py`, `modules.py` | Step 2 |
 | B11 | Scanner walks ignored directories before filtering (16 s on the lab repo). Uses the deprecated `gitwildmatch` pathspec | `code_intelligence/repository.py` | Deferred |
 | B12 | Two independent source-search implementations with different ignore lists | `services/evidence_service.py` vs `code_intelligence/` | Deferred (grep kept as fallback tool) |
@@ -59,23 +59,13 @@ IncidentOps is an early-stage backend. Measured against the README vision it is 
 
 | Check | Date | Result |
 |---|---|---|
-| `uv run pytest` (full, Docker up) | 2026-12-10 | 98 collected: **97 passed, 1 failed** (`test_health`) |
-| `uv run pytest` (full, Docker down) | 2026-12-11 | Did not complete. Hung on API tests waiting for Neo4j and was stopped |
-| Service-free test files (8 files) | 2026-12-11 | **86 passed** |
-| `uv run ruff check src tests` | 2026-12-11 | **16 errors** (unused imports and variables, import order, UP017/UP043). 12 are auto-fixable |
-| `uv run ruff format --check src tests` | 2026-12-11 | 12 files would be reformatted |
+| `uv run pytest` (full, no Docker services reachable) | 2026-12-11 | **101 passed** in ~5 s |
+| `uv run ruff check src tests` | 2026-12-11 | **Clean** |
+| `uv run ruff format --check src tests` | 2026-12-11 | **Clean** |
 | `alembic check` | 2026-12-10 | No drift |
 | Live LLM call | — | **Not executed** |
-| `uvicorn` server start | — | **Not executed.** App import succeeds |
+| `uvicorn` server start | 2026-12-11 | Started with Neo4j up (`/health` → `healthy`) and unreachable (`/health` → `degraded`, 200) |
 
 ## Git working tree
 
-Branch `main`, 6 commits (last: `643c2bb feat: add repository scanner for code intelligence`). A large share of the code is **not committed**:
-
-- **Modified:** `.env.example`, `backend/pyproject.toml`, `backend/uv.lock`, `docker-compose.yml` (Neo4j service), `core/config.py`, `main.py` (lifespan and health), `code_intelligence/repository.py`, `services/evidence_service.py`.
-- **Untracked:** `README.md`, `Look.md`, `.vscode/`, `agents/`, `tools/`, `core/llm.py`, `core/neo4j.py`, most of `code_intelligence/` (`analyzer`, `bindings`, `imports`, `modules`, `parser`, `structure`, `structure_detector`, `symbols`) and their tests.
-- **Untracked (this documentation):** `CLAUDE.md`, `docs/`, `plan.md`.
-- The committed `pyproject.toml` depended on `tree-sitter-language-pack`. The working copy uses `tree-sitter-python` and adds `neo4j`.
-
-Risk: uncommitted work can be lost. Commit it in logical units ([plan.md](../plan.md) Step 0).
-
+Branch `main`. All work committed on 2026-12-11 (Step 0) in logical commits: dependencies, code intelligence, Neo4j and health, LLM/agent drafts, docs, baseline fixes. `.vscode/` is deliberately left untracked.
