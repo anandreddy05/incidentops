@@ -76,14 +76,26 @@ def lucene_query(text: str) -> str:
 
 
 class GraphQueryService:
+    """Read-only queries scoped to one repository of the shared graph.
+
+    Queries are routed to readers. Lookups return ``None`` or an empty list
+    when nothing matches.
+
+    Args:
+        driver: Connected async Neo4j driver.
+        repository: Repository ID, the checkout's directory name.
+    """
+
     def __init__(self, driver: AsyncDriver, repository: str) -> None:
         self.driver = driver
         self.repository = repository
 
     def _node_id(self, symbol_id: str) -> str:
+        """Graph ID of a canonical symbol ID in this repository."""
         return symbol_node_id(self.repository, symbol_id)
 
     async def _query(self, cypher: str, **parameters: Any) -> list[Any]:
+        """Run a read query and return its records."""
         records, _, _ = await self.driver.execute_query(
             cypher, parameters, routing_="r"
         )
@@ -113,7 +125,11 @@ class GraphQueryService:
         return _overview(records[0]["s"]) if records else None
 
     async def search_symbols(self, text: str, limit: int = 10) -> list[dict[str, Any]]:
-        """Full-text search over names, docstrings and summaries."""
+        """Full-text search over names, docstrings and summaries.
+
+        Each result is an overview plus its Lucene ``score``, best first.
+        ``limit`` is clamped to 1..``MAX_LIMIT``; blank text returns ``[]``.
+        """
         query = lucene_query(text)
         if not query:
             return []
@@ -137,6 +153,7 @@ class GraphQueryService:
         ]
 
     async def get_overview(self, symbol_id: str) -> dict[str, Any] | None:
+        """Overview of one symbol by canonical ID, or ``None`` if it is absent."""
         records = await self._query(
             "MATCH (s:Function|Class {id: $id}) RETURN s",
             id=self._node_id(symbol_id),
@@ -151,7 +168,17 @@ class GraphQueryService:
         limit: int = 20,
     ) -> list[dict[str, Any]]:
         """Callers or callees up to `depth` (≤ 2) hops, nearest first, or the
-        files the symbol's file imports / is imported by."""
+        files the symbol's file imports / is imported by.
+
+        Each result is an overview plus ``distance`` (hops on the shortest
+        path) and ``lines``: the call-site lines of the edge that reaches the
+        neighbor, or the import line. Import neighbors are File overviews at
+        distance 1. ``limit`` is clamped to 1..``MAX_LIMIT``.
+
+        Raises:
+            ValueError: Unknown ``direction``, or ``depth`` outside
+                1..``MAX_DEPTH``.
+        """
         if direction not in ("callers", "callees", "imports", "imported_by"):
             raise ValueError(f"Unknown direction: {direction}")
         if not 1 <= depth <= MAX_DEPTH:
@@ -207,7 +234,16 @@ class GraphQueryService:
 
     async def get_source(self, symbol_id: str) -> dict[str, Any] | None:
         """Full source of one symbol, read from the repository checkout.
-        Read-only; refuses paths that leave the repository."""
+        Read-only; refuses paths that leave the repository.
+
+        Returns ``None`` when the symbol is not in the graph. Lines are cut
+        from the file as it is now, so they are wrong if the file changed
+        since the last ingestion.
+
+        Raises:
+            ValueError: The symbol's file resolves outside the repository.
+            OSError: The file cannot be read.
+        """
         records = await self._query(
             """
             MATCH (s:Function|Class {id: $id})

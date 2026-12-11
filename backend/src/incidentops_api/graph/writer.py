@@ -40,6 +40,11 @@ SCHEMA_STATEMENTS = [
 
 
 async def ensure_schema(driver: AsyncDriver) -> None:
+    """Create the constraints and indexes in :data:`SCHEMA_STATEMENTS` if missing.
+
+    Idempotent (``IF NOT EXISTS``). The unique ``id`` constraints also index
+    ``id``, which the edge ``MATCH`` clauses rely on.
+    """
     # Schema changes cannot share a transaction with data writes.
     # "Already exists" notifications are expected on every run; silence them.
     async with driver.session(notifications_min_severity="OFF") as session:
@@ -48,6 +53,7 @@ async def ensure_schema(driver: AsyncDriver) -> None:
 
 
 async def _delete_repository(tx: AsyncManagedTransaction, repository: str) -> None:
+    """Detach-delete all of a repository's nodes, and so their edges, inside ``tx``."""
     for label in ("Function", "Class", "File"):
         await tx.run(
             f"MATCH (n:{label} {{repository: $repository}}) DETACH DELETE n",
@@ -72,6 +78,13 @@ def _by_labels(
 
 
 async def _replace(tx: AsyncManagedTransaction, graph: GraphData) -> None:
+    """Delete the repository's subgraph and create it again from ``graph``.
+
+    Runs inside one write transaction, so readers see the old subgraph or the
+    new one, never a mix. Edges are created with ``MATCH`` on both endpoints:
+    an edge whose endpoint is missing is skipped silently, which shows up as a
+    difference between written and expected counts.
+    """
     repository = graph.repository["id"]
     await _delete_repository(tx, repository)
 
@@ -131,7 +144,12 @@ async def _replace(tx: AsyncManagedTransaction, graph: GraphData) -> None:
 
 
 async def write_graph(driver: AsyncDriver, graph: GraphData) -> dict[str, int]:
-    """Replace the repository's subgraph. Returns counts read back from Neo4j."""
+    """Replace the repository's subgraph. Returns counts read back from Neo4j.
+
+    The driver may retry the managed transaction on transient errors; that is
+    safe because it starts by deleting the subgraph. The ingestion stores
+    these counts next to :attr:`GraphData.counts`, so a shortfall is visible.
+    """
     await ensure_schema(driver)
     async with driver.session() as session:
         await session.execute_write(_replace, graph)

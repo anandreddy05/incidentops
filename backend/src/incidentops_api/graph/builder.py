@@ -37,6 +37,12 @@ class GraphData:
 
     @property
     def counts(self) -> dict[str, int]:
+        """Rows per node and edge kind, as expected after the write.
+
+        Same keys as :func:`~incidentops_api.graph.writer.count_repository` except
+        ``repositories``. ``contains`` equals ``files``: one ``CONTAINS`` edge per
+        file.
+        """
         return {
             "files": len(self.files),
             "classes": len(self.classes),
@@ -49,10 +55,16 @@ class GraphData:
 
 
 def file_node_id(repository: str, path: str) -> str:
+    """Graph ID of a File node: ``<repository>:<path>``."""
     return f"{repository}:{path}"
 
 
 def symbol_node_id(repository: str, symbol_id: str) -> str:
+    """Graph ID of a Class or Function node: ``<repository>:<symbol_id>``.
+
+    The repository prefix keeps IDs unique when several repositories share the
+    graph; :mod:`incidentops_api.graph.queries` adds and strips it.
+    """
     return f"{repository}:{symbol_id}"
 
 
@@ -65,6 +77,7 @@ def search_words(qualified_name: str) -> str:
 
 
 def _symbol_key(symbol: Symbol) -> tuple[str, int, str]:
+    """Identity of one definition, distinct even when two definitions share an ID."""
     return (symbol.file_path, symbol.start_line, symbol.qualified_name)
 
 
@@ -95,6 +108,26 @@ def build_graph(
     repository: str,
     commit_sha: str | None = None,
 ) -> GraphData:
+    """Map an analysis to the nodes and edges of one repository's subgraph.
+
+    - ``File``: every parsed Python file, with its module name and docstring.
+    - ``Class`` and ``Function``: every definition, with signature, docstring,
+      ``source_hash`` and decorators; functions also get routes, ``is_method``
+      and ``is_async``. Methods and nested functions are ``Function`` nodes.
+    - ``DEFINES``: from the innermost enclosing symbol, else from the file.
+    - ``IMPORTS``: file to file, one edge per pair, with the first import line
+      and every imported name. Self-imports and imports of files that are not
+      in the graph are dropped.
+    - ``CALLS``: only calls resolved to exactly one symbol, and only from a
+      ``Function`` (calls at module or class-body level have no caller node).
+      One edge per caller/callee pair, with every call-site line.
+
+    Rows are sorted, so the same analysis gives the same rows apart from the
+    ``ingested_at`` timestamp.
+
+    Raises:
+        ValueError: The analysis has no symbol or module index.
+    """
     index = analysis.symbol_index
     module_index = analysis.module_index
     if index is None or module_index is None:
