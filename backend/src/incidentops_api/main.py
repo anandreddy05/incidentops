@@ -1,3 +1,9 @@
+"""ASGI application: wiring, lifespan and the ``/health`` endpoint.
+
+Importing this module reads settings and configures JSON logging. Business
+routes live in :mod:`incidentops_api.api` under ``/api/v1``.
+"""
+
 import asyncio
 import logging
 from collections.abc import AsyncGenerator
@@ -23,6 +29,12 @@ NEO4J_HEALTH_TIMEOUT_SECONDS = 3.0
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+    """Connect to Neo4j on startup and close the driver on shutdown.
+
+    A failed connection does not stop startup: the API serves without graph
+    features until a later ``try_connect`` (from ``/health`` or ingestion)
+    succeeds.
+    """
     logger.info("IncidentOps API starting")
 
     # Neo4j is optional: intake and investigations work without it,
@@ -80,6 +92,12 @@ async def check_neo4j() -> bool:
 
 @app.get("/health", tags=["Health"])
 async def health_check(response: Response) -> dict:
+    """Report the health of the API and its dependencies.
+
+    PostgreSQL is required: when it is down the response is ``503`` with status
+    ``unhealthy``. Neo4j is optional: when it is down the status is ``degraded``
+    with ``200``. Each check catches its own errors.
+    """
     postgres_ok = await run_in_threadpool(check_postgres)
     neo4j_ok = await check_neo4j()
 

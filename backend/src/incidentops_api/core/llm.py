@@ -1,3 +1,9 @@
+"""LLM provider abstraction.
+
+Code that needs a chat model gets it from :func:`get_llm` instead of importing
+a provider SDK, so the provider is a configuration choice.
+"""
+
 from collections.abc import Mapping
 from functools import lru_cache
 from typing import Any
@@ -7,6 +13,16 @@ from incidentops_api.core.config import get_settings
 
 @lru_cache
 def get_llm():
+    """Build the chat model selected by ``LLM_PROVIDER`` and ``LLM_MODEL``.
+
+    Supports ``sarvam`` (the default, via ``langchain-sarvam``) and ``openai``.
+    Provider packages are imported lazily, so only the selected one has to be
+    installed. Temperature is 0 for repeatable output. The model is cached for
+    the life of the process; a failed call is not cached.
+
+    Raises:
+        ValueError: The provider is unknown or its API key is not configured.
+    """
     settings = get_settings()
     provider = settings.llm_provider.lower()
 

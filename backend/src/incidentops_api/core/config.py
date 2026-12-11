@@ -1,3 +1,9 @@
+"""Application settings, read from environment variables and the root ``.env``.
+
+``.env`` lives at the repository root (:data:`ENV_FILE`), not in ``backend/``.
+Environment variables take precedence over it; unknown keys are ignored.
+"""
+
 from functools import lru_cache
 from pathlib import Path
 
@@ -9,6 +15,25 @@ ENV_FILE = BASE_DIR.parent / ".env"
 
 
 class Settings(BaseSettings):
+    """Typed configuration. Each field is read from the environment variable of the
+    same name in upper case (``database_url`` from ``DATABASE_URL``).
+
+    Notable fields:
+
+    - ``evidence_repo_path``: local checkout of the target repository. It is
+      read (grep search, stack-frame normalization, ingestion), never written.
+      When unset, those features return nothing or refuse to run.
+    - ``neo4j_password``: when unset, Neo4j is treated as unavailable and the
+      app runs degraded.
+    - ``llm_provider`` and ``llm_model``: the chat model built by
+      :func:`incidentops_api.core.llm.get_llm`.
+    - ``llm_input_cost_per_1k`` and ``llm_output_cost_per_1k``: USD prices for
+      :func:`incidentops_api.core.llm.compute_cost`. They default to 0, so costs
+      read 0 until prices are configured.
+
+    Secrets are ``SecretStr`` so they are masked in reprs and logs.
+    """
+
     app_name: str = "IncidentOps API"
     environment: str = "development"
     log_level: str = "INFO"
@@ -54,4 +79,8 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
+    """Return the process-wide :class:`Settings`.
+
+    Cached: the environment and ``.env`` are read on the first call only.
+    """
     return Settings()
