@@ -12,6 +12,7 @@ backend/src/incidentops_api/
 ├── schemas/           # Pydantic v2 request/response models: incident, event, investigation
 ├── services/
 │   ├── investigation_service.py  # rule-based run_investigation()
+│   ├── telemetry_service.py      # stack-frame normalization, incident fingerprint
 │   └── evidence_service.py       # search_source_code(): substring grep
 ├── db/                # Base, engine/SessionLocal, get_db dependency
 ├── core/
@@ -54,13 +55,14 @@ sequenceDiagram
     participant Lab as incidentops-lab
     participant API as POST /api/v1/events
     participant DB as PostgreSQL
-    Lab->>API: event (service, environment, attributes.status_code, route/path)
+    Lab->>API: event (service, environment, attributes.status_code, route/path, exception_type, stack_frames)
+    API->>API: add normalized_stack_frames (if stack_frames)
     API->>DB: insert telemetry_event
     alt status_code is int and 500–599
-        API->>API: fingerprint = sha256(service|environment|route or path or "unknown")
+        API->>API: fingerprint = sha256(service|environment|route or path or "unknown"[|exception_type])
         API->>DB: find newest open/investigating incident with fingerprint
         alt none
-            API->>DB: insert incident (title "<service>: HTTP <code> error", severity high)
+            API->>DB: insert incident (title "<service>: HTTP <code> error[ (<exception_type>)]", severity high)
         else found
             API->>DB: event_count += 1, description overwritten
         end
@@ -68,6 +70,19 @@ sequenceDiagram
     end
     API->>DB: commit
 ```
+
+### Stack-frame normalization
+
+Decided in plan Step 4 (`services/telemetry_service.py`). Frames arrive with the raising process's paths. Each frame `{file, line, function}` is mapped to the repository-relative POSIX path that code intelligence and the graph use:
+
+1. Drop library frames: paths starting with `<` (`<frozen runpy>`) or containing a `site-packages`, `dist-packages`, `.venv` or `venv` segment.
+2. If the path is under `EVIDENCE_REPO_PATH` (backslashes converted, case-insensitive), strip that prefix.
+3. Otherwise take the longest suffix of the path that is a file in the checkout (a process running from another location with the same layout, such as a container's `/app`). A different layout below the root is not guessed. `..` is rejected. The checkout is only read (`is_file`).
+4. Anything else (standard library, unknown files, no `EVIDENCE_REPO_PATH`) is dropped; malformed frames are skipped.
+
+Order is kept: outermost first, so the last normalized frame is the innermost repository frame. The result is stored as `attributes.normalized_stack_frames` next to the untouched raw `stack_frames`. The incident description omits the raw frames.
+
+**Fingerprint:** `exception_type` is appended to the key only when present, so different errors on one route become different incidents, while events without exception data keep their previous key (existing open incidents keep grouping).
 
 ### Investigation run
 

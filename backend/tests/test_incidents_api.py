@@ -171,3 +171,82 @@ def test_ingest_invalid_telemetry_event_returns_422(client):
     )
 
     assert response.status_code == 422
+
+
+@pytest.fixture
+def lab_repo(tmp_path, monkeypatch):
+    from incidentops_api import api
+    from incidentops_api.core.config import Settings
+
+    root = tmp_path / "lab"
+    service = root / "backend/src/shop_api/services/orders.py"
+    service.parent.mkdir(parents=True)
+    service.write_text("def checkout():\n    raise ValueError\n")
+    settings = Settings(evidence_repo_path=root)
+    monkeypatch.setattr(api, "get_settings", lambda: settings)
+    return root
+
+
+def _error_event(lab_repo, exception_type, route="/api/v1/orders/checkout"):
+    return {
+        "event_type": "http.server.error",
+        "service": "incidentops-lab",
+        "message": "HTTP 500 response from IncidentOps Lab",
+        "attributes": {
+            "route": route,
+            "status_code": 500,
+            "exception_type": exception_type,
+            "exception_message": "boom",
+            "stack_frames": [
+                {
+                    "file": "/usr/lib/python3.13/site-packages/starlette/routing.py",
+                    "line": 74,
+                    "function": "app",
+                },
+                {
+                    "file": str(lab_repo / "backend/src/shop_api/services/orders.py"),
+                    "line": 2,
+                    "function": "checkout",
+                },
+            ],
+        },
+    }
+
+
+def test_ingested_event_carries_normalized_frames(client, lab_repo):
+    response = client.post("/api/v1/events", json=_error_event(lab_repo, "ValueError"))
+
+    assert response.status_code == 201
+    attributes = response.json()["attributes"]
+    assert attributes["normalized_stack_frames"] == [
+        {
+            "file": "backend/src/shop_api/services/orders.py",
+            "line": 2,
+            "function": "checkout",
+        }
+    ]
+    assert len(attributes["stack_frames"]) == 2
+
+    incidents = client.get("/api/v1/incidents").json()
+    assert len(incidents) == 1
+    assert incidents[0]["title"] == "incidentops-lab: HTTP 500 error (ValueError)"
+    assert "site-packages" not in incidents[0]["description"]
+    assert "normalized_stack_frames" in incidents[0]["description"]
+
+    events = client.get(f"/api/v1/incidents/{incidents[0]['id']}/events").json()
+    assert events[0]["attributes"]["normalized_stack_frames"][0]["function"] == (
+        "checkout"
+    )
+
+
+def test_different_exceptions_on_one_route_create_different_incidents(client, lab_repo):
+    client.post("/api/v1/events", json=_error_event(lab_repo, "ValueError"))
+    client.post("/api/v1/events", json=_error_event(lab_repo, "ValueError"))
+    client.post("/api/v1/events", json=_error_event(lab_repo, "KeyError"))
+
+    incidents = client.get("/api/v1/incidents").json()
+    counts = {incident["title"]: incident["event_count"] for incident in incidents}
+    assert counts == {
+        "incidentops-lab: HTTP 500 error (ValueError)": 2,
+        "incidentops-lab: HTTP 500 error (KeyError)": 1,
+    }

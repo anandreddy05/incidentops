@@ -1,4 +1,3 @@
-import hashlib
 import uuid
 from typing import Annotated
 
@@ -6,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from incidentops_api.core.config import get_settings
 from incidentops_api.db.dependencies import get_db
 from incidentops_api.models import Incident, Investigation, TelemetryEvent
 from incidentops_api.schemas.event import (
@@ -22,6 +22,10 @@ from incidentops_api.schemas.investigation import (
 )
 from incidentops_api.services.investigation_service import (
     run_investigation,
+)
+from incidentops_api.services.telemetry_service import (
+    compute_fingerprint,
+    normalize_event_attributes,
 )
 
 router = APIRouter(prefix="/api/v1", tags=["IncidentOps"])
@@ -120,21 +124,24 @@ def ingest_event(
     event_data: TelemetryEventCreate,
     db: Annotated[Session, Depends(get_db)],
 ) -> TelemetryEvent:
-    event = TelemetryEvent(**event_data.model_dump())
+    attributes = normalize_event_attributes(
+        event_data.attributes,
+        get_settings().evidence_repo_path,
+    )
+    event = TelemetryEvent(
+        **event_data.model_dump(exclude={"attributes"}),
+        attributes=attributes,
+    )
     db.add(event)
 
-    status_code = event_data.attributes.get("status_code")
+    status_code = attributes.get("status_code")
 
     if type(status_code) is int and 500 <= status_code <= 599:
-        route = (
-            event_data.attributes.get("route")
-            or event_data.attributes.get("path")
-            or "unknown"
+        fingerprint = compute_fingerprint(
+            event_data.service,
+            event_data.environment,
+            attributes,
         )
-
-        fingerprint_source = f"{event_data.service}|{event_data.environment}|{route}"
-
-        fingerprint = hashlib.sha256(fingerprint_source.encode("utf-8")).hexdigest()
 
         statement = (
             select(Incident)
@@ -147,16 +154,25 @@ def ingest_event(
 
         incident = db.scalars(statement).first()
 
+        # Raw frames stay on the event; the normalized ones are enough here.
+        description_attributes = {
+            key: value for key, value in attributes.items() if key != "stack_frames"
+        }
         description = (
             f"{event_data.message}\n"
             f"Event type: {event_data.event_type}\n"
             f"Environment: {event_data.environment}\n"
-            f"Attributes: {event_data.attributes}"
+            f"Attributes: {description_attributes}"
         )
+
+        exception_type = attributes.get("exception_type")
+        title = f"{event_data.service}: HTTP {status_code} error"
+        if isinstance(exception_type, str) and exception_type:
+            title = f"{title} ({exception_type})"
 
         if incident is None:
             incident = Incident(
-                title=f"{event_data.service}: HTTP {status_code} error",
+                title=title,
                 description=description,
                 severity="high",
                 source=event_data.service,

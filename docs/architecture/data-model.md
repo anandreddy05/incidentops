@@ -55,7 +55,7 @@ erDiagram
 | `incidents.severity` | Free string; ingestion uses `high` |
 | `investigations.status` | `pending`, `running`, `completed`, `failed` (response schema `Literal`) |
 | `investigations.findings[]` | Objects with `type` (`missing_telemetry`, `event_summary`, `http_5xx`, `source_code_evidence`), `description`, `evidence_event_ids`, optional `evidence` |
-| `telemetry_events.attributes` | Free JSON; ingestion reads `status_code`, `route`, `path`. The lab also sends `method`, `request_id`, `duration_ms` |
+| `telemetry_events.attributes` | Free JSON; ingestion reads `status_code`, `route`, `path`, `exception_type`, `stack_frames`. The lab also sends `method`, `request_id`, `duration_ms`, `exception_message`. Ingestion adds `normalized_stack_frames` (see [backend.md](backend.md#stack-frame-normalization)); raw `stack_frames` are kept for provenance |
 
 ## Migrations
 

@@ -30,7 +30,8 @@ Maps README capabilities ([requirements](requirements.md) IDs) to the code as of
 |---|---|---|---|
 | INV-1 | Incident create/list/get/update | ✅ | `api.py`, tests in `test_incidents_api.py` |
 | INV-1 | Telemetry event ingestion with 5xx → incident grouping | ✅ | `POST /api/v1/events`; `incidentops-lab` posts 5xx events here |
-| INV-1 | Traces, metrics, logs, exception/stack data | 📋 | Lab runs Prometheus/Jaeger/Grafana; IncidentOps reads none |
+| INV-1 | Exception type, message and stack frames on error events | ✅ | Lab sends them for unhandled exceptions; `services/telemetry_service.py` normalizes frames to repo-relative paths and adds the exception type to the fingerprint (plan Step 4) |
+| INV-1 | Traces, metrics, logs | 📋 | Lab runs Prometheus/Jaeger/Grafana; IncidentOps reads none |
 | INV-2 | Runtime-to-code correlation | ⚠️ | Parser maps FastAPI routes to handlers (in memory); not yet used by investigations, no graph |
 | INV-3 | Code context retrieval | ⚠️ | Grep-based only; in practice returns no matches for real incident text |
 | INV-4 | Root-cause hypotheses | 📋 | `root_cause` is always `None` |

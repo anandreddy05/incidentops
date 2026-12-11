@@ -111,16 +111,18 @@ Milestone A alone is a complete resume project. Do not start B until A is demoab
 
 **Verified 2026-12-11:** 9 parser tests in `test_parser_extraction.py` plus an analyzer test on `tests/fixtures/sample_repo` (new `shop/api/routes.py`); full suite 136 passed, 2 skipped; ruff clean. On `incidentops-lab`: all 20 route decorators found with router prefixes (for example `POST /orders/checkout` → `incidentops_lab_api.api.routes.orders:checkout_order`); 36 of 166 symbols and 6 of 56 modules have docstrings, so Step 6 summaries matter; 33 symbols are decorated. Lab `git status` unchanged by the run. Routes exclude the app-level `include_router(..., prefix="/api/v1")` prefix (cross-file); match request paths by suffix or apply it in Step 5.
 
-### Step 4: Stack traces in telemetry ⬜
+### Step 4: Stack traces in telemetry ✅
 
 **Goal:** an incident points at code.
 
-- [ ] **Lab change (owner):** on unhandled exceptions, send `exception_type`, `exception_message` and `stack_frames` (`file`, `line`, `function`) in the event `attributes`.
-- [ ] IncidentOps: normalize frame paths to repo-relative paths (strip everything before the lab source root; drop frames from site-packages).
-- [ ] Include `exception_type` in the incident fingerprint so different errors on one route become different incidents.
-- [ ] Tests for normalization and fingerprinting.
+- [x] **Lab change (owner):** on unhandled exceptions, send `exception_type`, `exception_message` and `stack_frames` (`file`, `line`, `function`) in the event `attributes`.
+- [x] IncidentOps: normalize frame paths to repo-relative paths (strip everything before the lab source root; drop frames from site-packages).
+- [x] Include `exception_type` in the incident fingerprint so different errors on one route become different incidents.
+- [x] Tests for normalization and fingerprinting.
 
 **Done when:** a real error in the lab creates an incident whose events carry normalized frames.
+
+**Verified 2026-12-11:** 20 tests in `test_telemetry_service.py` plus 2 API tests in `test_incidents_api.py`; full suite 158 passed, 2 skipped; ruff clean. Lab change made with the owner's approval (uncommitted in the lab, `main.py`: middleware keeps the unhandled exception; `exception_attributes()` adds module-qualified `exception_type`, `exception_message` ≤ 1,000 chars, `stack_frames` from `traceback.extract_tb`). Live run, IncidentOps on :8000 and the lab on :8001: `GET /api/v1/products` failed with a real `sqlalchemy.exc.InterfaceError` (psycopg refuses Windows' Proactor loop when the lab is started with plain `uvicorn`). IncidentOps created incident "incidentops-lab: HTTP 500 error (sqlalchemy.exc.InterfaceError)"; its event kept 54 raw frames and 3 normalized ones: `backend/src/incidentops_lab_api/main.py:146 request_context_middleware` → `api/routes/products.py:57 list_products_endpoint` → `services/product_service.py:58 list_products`. A second request grouped into the same incident (`event_count` 2). The lab reports `route` as `/products` here, without the `/api/v1` prefix.
 
 ### Step 5: Knowledge graph in Neo4j ⬜
 

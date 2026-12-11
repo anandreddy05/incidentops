@@ -67,7 +67,7 @@ A separate repository (observed at `D:/incidentops-lab`) and the initial analysi
 
 Lab services used by the MVP: its Postgres on host port **5434** (needed by the lab's own tests, which the coding agent runs), Prometheus on **9090** (the `query_metrics` tool), Jaeger 16686 and Grafana 3000 (not used yet). GitHub remote: `incidentops-lab` on GitHub (used for PRs in plan Step 13).
 
-Planned lab changes, made by its owner ([plan.md](../../plan.md)): send exception type and stack frames with error events (Step 4); a GitHub Actions workflow that runs the test suite on pull requests (Step 14).
+For unhandled exceptions the lab also sends `exception_type`, `exception_message` and `stack_frames` (`file`, `line`, `function`, absolute paths) — added in Step 4 with the owner's approval. Set `EVIDENCE_REPO_PATH` to the lab checkout so IncidentOps can map frames to repository-relative paths. Start the lab so that psycopg gets a selector event loop on Windows; with plain `uvicorn` every database request fails with `Psycopg cannot use the 'ProactorEventLoop'`. Planned lab change, made by its owner ([plan.md](../../plan.md)): a GitHub Actions workflow that runs the test suite on pull requests (Step 14).
 
 **IncidentOps analysis must never modify this repository or its local checkout.** The coding agent works in a separate clone under `WORKSPACE_DIR` and can push a branch only after human approval.
 
