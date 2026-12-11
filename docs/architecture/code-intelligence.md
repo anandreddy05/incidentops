@@ -1,6 +1,6 @@
 # Code Intelligence
 
-Package: `backend/src/incidentops_api/code_intelligence/`. Deterministic, read-only analysis built on Tree-sitter (`tree-sitter`, `tree-sitter-python`). **Status: 🔌 present but not integrated** — runs in memory, is called only by tests, and nothing is persisted or exposed via API.
+Package: `backend/src/incidentops_api/code_intelligence/`. Deterministic, read-only analysis built on Tree-sitter (`tree-sitter`, `tree-sitter-python`). **Status: ✅ integrated** — repository ingestion (plan Step 5) runs `RepositoryAnalyzer` on the target repository and persists the result to Neo4j through `graph/builder.py` ([knowledge-graph.md](knowledge-graph.md)). There are no code-intelligence HTTP routes besides ingestion.
 
 ## Pipeline
 
@@ -28,14 +28,14 @@ flowchart LR
 | `structure.py` | Dataclasses `PythonSourceRoot(path, confidence, reason)`, `PythonPackage`, `PythonModuleFile`, `PythonProjectStructure` | |
 | `structure_detector.py` | Source roots (directories containing top-level `__init__.py` packages, confidence 0.85), packages, modules, warnings | Namespace packages are not detected |
 | `modules.py` `ModuleIndexer` | `ModuleIndex` (name → module, file → module, duplicates) | `find_by_name` returns `None` for ambiguous (duplicate) names |
-| `bindings.py` / `imports.py` `ImportResolver` | `ImportBinding(local_name, imported_name, module_name, target_file, is_module_import)` per file | Resolves relative imports. `from pkg import submodule` becomes a module binding to the submodule's file. Skips wildcard and unresolvable (external) imports |
+| `bindings.py` / `imports.py` `ImportResolver` | `ImportBinding(local_name, imported_name, module_name, target_file, is_module_import, line)` per file (`line`: the import statement, not part of equality; used for `IMPORTS` edges) | Resolves relative imports. `from pkg import submodule` becomes a module binding to the submodule's file. Skips wildcard and unresolvable (external) imports |
 | `symbols.py` `SymbolResolver` | `SymbolIndex` with `Symbol`s and `ResolvedCall`s | See below |
 
 ## Symbol identity
 
 `Symbol.id` is the **canonical symbol ID** `<module>:<qualified_name>`, for example `incidentops_lab_api.services.order_service:OrderService.create`. `qualified_name` is file-local (`Class.method`, `outer.inner`); `module` comes from the `ModuleIndex`. Files outside every source root (tests, scripts, migrations) have no module name, so their symbols use the path instead: `tests/test_orders.py:test_create`. The graph prefixes `<repo>:` ([knowledge-graph.md](knowledge-graph.md#nodes)).
 
-`SymbolIndex.find_by_id(id)` returns the symbol, or `None` when the ID is absent or ambiguous. A name defined twice in the same scope (conditional definitions, redefinitions) gives a duplicate ID; these are listed in `SymbolIndex.duplicate_ids` and Step 5 must decide how to store them.
+`SymbolIndex.find_by_id(id)` returns the symbol, or `None` when the ID is absent or ambiguous. A name defined twice in the same scope (conditional definitions, redefinitions) gives a duplicate ID; these are listed in `SymbolIndex.duplicate_ids`. The graph gives the last definition the canonical ID and earlier ones `<id>@L<start_line>` ([knowledge-graph.md](knowledge-graph.md#decisions)).
 
 ## Tiered-reading fields
 

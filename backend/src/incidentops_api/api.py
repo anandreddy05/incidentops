@@ -1,13 +1,20 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from incidentops_api.core.config import get_settings
-from incidentops_api.db.dependencies import get_db
-from incidentops_api.models import Incident, Investigation, TelemetryEvent
+from incidentops_api.core.neo4j import neo4j_connection
+from incidentops_api.db.dependencies import get_db, get_session_factory
+from incidentops_api.models import (
+    Incident,
+    Investigation,
+    RepositoryIngestion,
+    TelemetryEvent,
+)
 from incidentops_api.schemas.event import (
     TelemetryEventCreate,
     TelemetryEventResponse,
@@ -19,6 +26,11 @@ from incidentops_api.schemas.incident import (
 )
 from incidentops_api.schemas.investigation import (
     InvestigationResponse,
+)
+from incidentops_api.schemas.repository import RepositoryIngestionResponse
+from incidentops_api.services.ingestion_service import (
+    repository_name,
+    run_ingestion,
 )
 from incidentops_api.services.investigation_service import (
     run_investigation,
@@ -298,3 +310,74 @@ def start_investigation(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(exc),
         ) from exc
+
+
+@router.post(
+    "/repositories/ingest",
+    response_model=RepositoryIngestionResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def ingest_repository(
+    background_tasks: BackgroundTasks,
+    db: Annotated[Session, Depends(get_db)],
+    session_factory: Annotated[sessionmaker[Session], Depends(get_session_factory)],
+) -> RepositoryIngestion:
+    """Analyze the configured target repository (`EVIDENCE_REPO_PATH`) and
+    replace its subgraph in Neo4j, in the background. The path comes only
+    from settings, never from the request."""
+    repository_path = get_settings().evidence_repo_path
+
+    if repository_path is None or not repository_path.is_dir():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="EVIDENCE_REPO_PATH is not configured or is not a directory",
+        )
+
+    if not await neo4j_connection.try_connect():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Neo4j is unavailable",
+        )
+
+    def create() -> RepositoryIngestion:
+        ingestion = RepositoryIngestion(
+            repository=repository_name(repository_path),
+            repository_path=str(repository_path.resolve()),
+            status="pending",
+            stats={},
+        )
+        db.add(ingestion)
+        db.commit()
+        db.refresh(ingestion)
+        return ingestion
+
+    ingestion = await run_in_threadpool(create)
+
+    background_tasks.add_task(
+        run_ingestion,
+        ingestion.id,
+        session_factory,
+        neo4j_connection.driver,
+        repository_path,
+    )
+
+    return ingestion
+
+
+@router.get(
+    "/repositories/ingestions/{ingestion_id}",
+    response_model=RepositoryIngestionResponse,
+)
+def get_ingestion(
+    ingestion_id: uuid.UUID,
+    db: Annotated[Session, Depends(get_db)],
+) -> RepositoryIngestion:
+    ingestion = db.get(RepositoryIngestion, ingestion_id)
+
+    if ingestion is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Ingestion not found",
+        )
+
+    return ingestion

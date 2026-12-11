@@ -15,10 +15,10 @@ Maps README capabilities ([requirements](requirements.md) IDs) to the code as of
 | CI-4 | Import resolution | ✅ | `imports.py` `ImportResolver`: absolute, relative, aliased and `from pkg import submodule`. Re-exports via `__init__` not followed |
 | CI-4 | Cross-file call resolution | ✅ | `RepositoryAnalyzer` + `symbols.py`; canonical symbol ID `<module>:<qualified_name>`. Lab: 88 of 1,086 calls resolved, 50 cross-file. No type inference for `obj.method()` |
 | CI-4 | Explicit ambiguity / confidence | ⚠️ | Unresolved calls keep `unresolved_reason` and `candidates` (hints, not facts). No confidence scores |
-| CI-5 | Persist to knowledge graph | 📋 | Nothing is written to Neo4j |
-| CI-6 | Symbol search / source retrieval API | 📋 | No code-intelligence routes; `RepositoryAnalyzer` is only called by tests |
+| CI-5 | Persist to knowledge graph | ✅ | `graph/` + `POST /api/v1/repositories/ingest` (plan Step 5): files, classes, functions, `CONTAINS`/`DEFINES`/`IMPORTS`/`CALLS`; re-ingest replaces the subgraph. Lab: 56 files, 167 symbols, 80 call and 86 import edges, identical on two runs |
+| CI-6 | Symbol search / source retrieval | ⚠️ | `graph/queries.py` `GraphQueryService`: symbol at file+line, full-text search, overview, source by ID. Python service for agents; no HTTP routes |
 | CI-6 | Text search over source | ⚠️ | `services/evidence_service.py` substring grep over `.py` files |
-| CI-7 | Dependency / call graph exploration, execution paths | 📋 | |
+| CI-7 | Dependency / call graph exploration, execution paths | ⚠️ | `get_neighbors`: callers/callees up to depth 2, file imports. Execution paths not modelled |
 | CI-8 | Change-impact analysis | 📋 | |
 | CI-9 | Natural-language Q&A | 📋 | Post-MVP |
 | CI-10 | Docstrings, signatures, decorators, routes, content hash | ✅ | `parser.py` (plan Step 3), on `CodeEntity` and `Symbol`. Routes only for same-file routers; `include_router` prefixes not applied |
@@ -55,8 +55,9 @@ Maps README capabilities ([requirements](requirements.md) IDs) to the code as of
 
 | Req | Capability | Status | Where / notes |
 |---|---|---|---|
-| KG-* | Neo4j service and driver | 🔌 | `docker-compose.yml`, `core/neo4j.py`; optional at startup (app runs degraded without it), used only by `/health` |
-| KG-1…6 | Schema, writes, provenance, incident links, retrieval | 📋 | Database contained 0 nodes when inspected (2026-12-10) |
+| KG-* | Neo4j service and driver | ✅ | `docker-compose.yml`, `core/neo4j.py`; optional at startup (app runs degraded without it) |
+| KG-1…3 | Schema, constraints, writes, provenance on edges | ✅ | Plan Step 5; [knowledge-graph.md](../architecture/knowledge-graph.md). Static facts only (`source: "static"`); unresolved calls are not edges |
+| KG-4…6 | Incident links, AI-inferred facts, revisions | 📋 | Incidents stay in Postgres and reference symbol IDs (Step 8); summaries Step 6; revisions deferred |
 
 ## Agent execution and HITL
 

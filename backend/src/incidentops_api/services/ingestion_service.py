@@ -1,0 +1,113 @@
+"""Repository ingestion: analyze the target repository and replace its
+subgraph in Neo4j. Runs in the background; status lives in Postgres.
+
+Read-only towards the repository: it is scanned and parsed, and
+`git rev-parse HEAD` records the commit. Nothing is written to it.
+"""
+
+import logging
+import subprocess
+import uuid
+from datetime import UTC, datetime
+from pathlib import Path
+
+from fastapi.concurrency import run_in_threadpool
+from neo4j import AsyncDriver
+from sqlalchemy.orm import Session, sessionmaker
+
+from incidentops_api.code_intelligence.analyzer import RepositoryAnalyzer
+from incidentops_api.graph import writer
+from incidentops_api.graph.builder import build_graph
+from incidentops_api.models import RepositoryIngestion
+
+logger = logging.getLogger(__name__)
+
+MAX_ERROR_LENGTH = 2_000
+
+
+def repository_name(path: Path) -> str:
+    """The graph's repository ID: the checkout's directory name."""
+    return Path(path).resolve().name
+
+
+def read_commit_sha(path: Path) -> str | None:
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(path), "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=True,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return completed.stdout.strip() or None
+
+
+def _update(
+    session_factory: sessionmaker[Session],
+    ingestion_id: uuid.UUID,
+    **values: object,
+) -> None:
+    with session_factory() as db:
+        ingestion = db.get(RepositoryIngestion, ingestion_id)
+        if ingestion is None:
+            raise LookupError(f"Ingestion {ingestion_id} not found")
+        for key, value in values.items():
+            setattr(ingestion, key, value)
+        db.commit()
+
+
+def _analyze(path: Path, repository: str):
+    commit_sha = read_commit_sha(path)
+    analysis = RepositoryAnalyzer().analyze(path)
+    return build_graph(analysis, repository, commit_sha=commit_sha)
+
+
+async def run_ingestion(
+    ingestion_id: uuid.UUID,
+    session_factory: sessionmaker[Session],
+    driver: AsyncDriver,
+    repository_path: Path,
+) -> None:
+    """Background task. Never raises: failures are recorded on the row."""
+    repository = repository_name(repository_path)
+    try:
+        await run_in_threadpool(
+            _update,
+            session_factory,
+            ingestion_id,
+            status="running",
+            started_at=datetime.now(UTC),
+        )
+        # Scanning and parsing are CPU and disk bound; keep them off the loop.
+        graph = await run_in_threadpool(_analyze, repository_path, repository)
+        counts = await writer.write_graph(driver, graph)
+        stats = {
+            **counts,
+            "shadowed_definitions": graph.shadowed_definitions,
+            "expected": graph.counts,
+        }
+        await run_in_threadpool(
+            _update,
+            session_factory,
+            ingestion_id,
+            status="completed",
+            commit_sha=graph.repository["commit_sha"],
+            stats=stats,
+            completed_at=datetime.now(UTC),
+        )
+        logger.info("Ingested %s into the graph: %s", repository, counts)
+    except Exception as exc:
+        logger.exception("Ingestion %s failed", ingestion_id)
+        try:
+            await run_in_threadpool(
+                _update,
+                session_factory,
+                ingestion_id,
+                status="failed",
+                error=f"{type(exc).__name__}: {exc}"[:MAX_ERROR_LENGTH],
+                completed_at=datetime.now(UTC),
+            )
+        except Exception:
+            logger.exception("Could not record failure of ingestion %s", ingestion_id)

@@ -1,0 +1,130 @@
+"""`POST /api/v1/repositories/ingest`: status in Postgres (SQLite here),
+graph writing faked. Writing to real Neo4j is in test_graph_neo4j.py."""
+
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from incidentops_api.core.config import get_settings
+from incidentops_api.core.neo4j import neo4j_connection
+from incidentops_api.db.base import Base
+from incidentops_api.db.dependencies import get_db, get_session_factory
+from incidentops_api.graph import writer
+from incidentops_api.main import app
+
+SAMPLE_REPO = Path(__file__).parent / "fixtures" / "sample_repo"
+
+
+@pytest.fixture
+def client(monkeypatch):
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=engine)
+    TestingSessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+
+    def override_get_db():
+        db = TestingSessionLocal()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_session_factory] = lambda: TestingSessionLocal
+    monkeypatch.setattr(get_settings(), "evidence_repo_path", SAMPLE_REPO)
+
+    with TestClient(app) as test_client:
+        yield test_client
+
+    app.dependency_overrides.clear()
+    Base.metadata.drop_all(bind=engine)
+    engine.dispose()
+
+
+class FakeDriver:
+    async def close(self) -> None:
+        pass
+
+
+@pytest.fixture
+def fake_neo4j(monkeypatch):
+    """Neo4j 'connected'; `write_graph` records the graph instead of writing."""
+    written = []
+
+    async def connected() -> bool:
+        return True
+
+    async def fake_write_graph(driver, graph):
+        written.append(graph)
+        return {"repositories": 1, **graph.counts}
+
+    monkeypatch.setattr(neo4j_connection, "try_connect", connected)
+    monkeypatch.setattr(neo4j_connection, "_driver", FakeDriver())
+    monkeypatch.setattr(writer, "write_graph", fake_write_graph)
+    return written
+
+
+def test_ingest_runs_in_background_and_records_status(client, fake_neo4j):
+    response = client.post("/api/v1/repositories/ingest")
+
+    assert response.status_code == 202
+    body = response.json()
+    assert body["repository"] == "sample_repo"
+    assert body["status"] == "pending"
+    assert Path(body["repository_path"]) == SAMPLE_REPO.resolve()
+
+    # TestClient runs background tasks before returning.
+    status = client.get(f"/api/v1/repositories/ingestions/{body['id']}").json()
+    assert status["status"] == "completed", status["error"]
+    assert status["started_at"] and status["completed_at"]
+    assert status["stats"]["functions"] == 15
+    assert status["stats"]["calls"] == 12
+    assert status["stats"]["shadowed_definitions"] == 1
+    assert status["stats"]["expected"]["files"] == 11
+
+    assert len(fake_neo4j) == 1
+    assert fake_neo4j[0].repository["id"] == "sample_repo"
+
+
+def test_ingest_failure_is_recorded(client, fake_neo4j, monkeypatch):
+    async def broken(driver, graph):
+        raise RuntimeError("graph write failed")
+
+    monkeypatch.setattr(writer, "write_graph", broken)
+
+    body = client.post("/api/v1/repositories/ingest").json()
+    status = client.get(f"/api/v1/repositories/ingestions/{body['id']}").json()
+
+    assert status["status"] == "failed"
+    assert status["error"] == "RuntimeError: graph write failed"
+    assert status["completed_at"]
+
+
+def test_ingest_without_neo4j_returns_503(client):
+    response = client.post("/api/v1/repositories/ingest")
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Neo4j is unavailable"
+
+
+def test_ingest_without_repository_path_returns_503(client, monkeypatch):
+    monkeypatch.setattr(get_settings(), "evidence_repo_path", None)
+
+    response = client.post("/api/v1/repositories/ingest")
+
+    assert response.status_code == 503
+    assert "EVIDENCE_REPO_PATH" in response.json()["detail"]
+
+
+def test_unknown_ingestion_returns_404(client):
+    response = client.get(
+        "/api/v1/repositories/ingestions/00000000-0000-0000-0000-000000000000"
+    )
+    assert response.status_code == 404

@@ -37,6 +37,7 @@ class ImportResolver:
                                 module_name=target_module.name,
                                 target_file=target_module.file_path,
                                 is_module_import=True,
+                                line=import_entity.start_line,
                             )
                         )
 
@@ -77,6 +78,7 @@ class ImportResolver:
                                 module_name=submodule.name,
                                 target_file=submodule.file_path,
                                 is_module_import=True,
+                                line=import_entity.start_line,
                             )
                         )
                         continue
@@ -90,6 +92,7 @@ class ImportResolver:
                             imported_name=imported.name,
                             module_name=target_module.name,
                             target_file=target_module.file_path,
+                            line=import_entity.start_line,
                         )
                     )
 

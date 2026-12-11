@@ -124,18 +124,20 @@ Milestone A alone is a complete resume project. Do not start B until A is demoab
 
 **Verified 2026-12-11:** 20 tests in `test_telemetry_service.py` plus 2 API tests in `test_incidents_api.py`; full suite 158 passed, 2 skipped; ruff clean. Lab change made with the owner's approval (uncommitted in the lab, `main.py`: middleware keeps the unhandled exception; `exception_attributes()` adds module-qualified `exception_type`, `exception_message` ≤ 1,000 chars, `stack_frames` from `traceback.extract_tb`). Live run, IncidentOps on :8000 and the lab on :8001: `GET /api/v1/products` failed with a real `sqlalchemy.exc.InterfaceError` (psycopg refuses Windows' Proactor loop when the lab is started with plain `uvicorn`). IncidentOps created incident "incidentops-lab: HTTP 500 error (sqlalchemy.exc.InterfaceError)"; its event kept 54 raw frames and 3 normalized ones: `backend/src/incidentops_lab_api/main.py:146 request_context_middleware` → `api/routes/products.py:57 list_products_endpoint` → `services/product_service.py:58 list_products`. A second request grouped into the same incident (`event_count` 2). The lab reports `route` as `/products` here, without the `/api/v1` prefix.
 
-### Step 5: Knowledge graph in Neo4j ⬜
+### Step 5: Knowledge graph in Neo4j ✅
 
 **Goal:** the shared graph exists and can be queried. Schema in [knowledge-graph.md](docs/architecture/knowledge-graph.md).
 
-- [ ] Writer: `Repository`, `File`, `Class`, `Function` nodes; `CONTAINS`, `DEFINES`, `IMPORTS`, `CALLS` edges with `source: "static"`, file and line.
-- [ ] Re-ingest replaces the whole repository's subgraph (idempotent; no duplicates).
-- [ ] Constraints on IDs; full-text index on names, docstrings and summaries.
-- [ ] Ingestion endpoint `POST /api/v1/repositories/ingest` (path from settings), run in the background, status in Postgres.
-- [ ] Graph query service: find symbol by file+line, by name/text, neighbors (callers/callees, depth ≤ 2), source by ID.
-- [ ] Integration tests against Neo4j (marked, skipped when Neo4j is down).
+- [x] Writer: `Repository`, `File`, `Class`, `Function` nodes; `CONTAINS`, `DEFINES`, `IMPORTS`, `CALLS` edges with `source: "static"`, file and line.
+- [x] Re-ingest replaces the whole repository's subgraph (idempotent; no duplicates).
+- [x] Constraints on IDs; full-text index on names, docstrings and summaries.
+- [x] Ingestion endpoint `POST /api/v1/repositories/ingest` (path from settings), run in the background, status in Postgres.
+- [x] Graph query service: find symbol by file+line, by name/text, neighbors (callers/callees, depth ≤ 2), source by ID.
+- [x] Integration tests against Neo4j (marked, skipped when Neo4j is down).
 
 **Done when:** ingesting the lab twice gives identical counts, and "callers of function X" returns correct results; lab repo has no changes (`git status` clean).
+
+**Verified 2026-12-11:** `test_graph_builder.py` (16), `test_ingestion_api.py` (5) and `test_graph_neo4j.py` (3, against the running Neo4j); full suite 180 passed, 2 skipped (177 passed, 5 skipped with no Docker services); ruff clean; `alembic check` no drift. Live, `POST /api/v1/repositories/ingest` twice on the lab (commit `b67aced`): both `completed` with identical counts, equal to the builder's: 56 files, 32 classes, 135 functions, 56 `CONTAINS`, 167 `DEFINES`, 86 `IMPORTS`, 80 `CALLS`; no duplicate IDs in Neo4j; ~45 s each (scanner, B11). Callers of `services.product_service:list_products` → `api.routes.products:list_products_endpoint` line 57 (matches grep and the Step 4 stack trace); callers of `tests/test_cart.py:create_customer_token` → the 8 functions / 9 call sites grep finds. Lab `git status --porcelain` and `git diff` identical before and after (the lab's pre-existing uncommitted owner changes are untouched). Decided: redefinitions keep the last definition canonical, earlier ones get `@L<line>`; `CALLS` may target a Class (instantiation); `search_name` added to the full-text index. Route `include_router` prefixes are still not applied (match by suffix in Step 8).
 
 ### Step 6: Summaries ⬜
 

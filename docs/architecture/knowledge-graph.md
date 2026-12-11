@@ -8,10 +8,11 @@
 |---|---|
 | Service | ✅ `neo4j:5.26.35-community` in `docker-compose.yml`, ports 7474 (HTTP) and 7687 (Bolt), volumes for data and logs |
 | Driver | ✅ `core/neo4j.py` `Neo4jConnection` (async `neo4j` driver), connected in app lifespan if available. Optional: check `is_connected` before use |
-| Usage | 🔌 Only `/health` runs `RETURN 1` |
-| Schema, constraints, indexes | 📋 None. Inspection on 2026-12-10 found 0 nodes and only Neo4j's default lookup indexes |
-| Writers / queries | 📋 None. MVP schema decided below |
-| Search | 📋 Full-text index planned (MVP); vector index deferred |
+| Usage | ✅ `/health`, repository ingestion (`POST /api/v1/repositories/ingest`) and `GraphQueryService` (plan Step 5) |
+| Schema, constraints, indexes | ✅ Created idempotently by `graph/writer.py` `ensure_schema` before every write |
+| Writers / queries | ✅ `graph/builder.py` (analysis → rows, pure), `graph/writer.py` (replace subgraph), `graph/queries.py` (agent queries) |
+| Search | ✅ Full-text index `symbol_text`; vector index deferred |
+| Contents | `incidentops-lab` ingested 2026-12-11 (see [Measured](#measured-on-incidentops-lab)) |
 
 ## Requirements the graph must satisfy
 
@@ -27,7 +28,7 @@ From [requirements.md](../product/requirements.md#knowledge-graph-kg):
 
 ## MVP schema (decided)
 
-Decided 2026-12-11 for [plan.md](../../plan.md) Steps 5–6. 📋 Not implemented yet. These answer the earlier open questions for the MVP; revision support is deferred ([roadmap](../engineering/implementation-roadmap.md#deferred-work-post-mvp-backlog)).
+Decided 2026-12-11 for [plan.md](../../plan.md) Steps 5–6. ✅ Implemented in Step 5 (summaries: Step 6). These answer the earlier open questions for the MVP; revision support is deferred ([roadmap](../engineering/implementation-roadmap.md#deferred-work-post-mvp-backlog)).
 
 **Purpose in the MVP:** give the agents a cheap way to choose code. A stack frame maps to a Function node; its neighbors and their summaries tell the agent which few functions are worth reading in full.
 
@@ -35,10 +36,12 @@ Decided 2026-12-11 for [plan.md](../../plan.md) Steps 5–6. 📋 Not implemente
 
 | Label | Key (`id`) | Main properties |
 |---|---|---|
-| `Repository` | repository name (for example `incidentops-lab`) | `path`, `ingested_at`, `commit_sha` (recorded, not used for identity) |
-| `File` | `<repo>:<repo-relative POSIX path>` | `path`, `module` |
-| `Class` | `<repo>:<module>:<qualified_name>` | `name`, `file`, `start_line`, `end_line`, `signature`, `docstring`, `summary`, `summary_source`, `source_hash` |
-| `Function` | `<repo>:<module>:<qualified_name>` | as `Class`, plus `is_method`, `is_async`, `decorators`, `routes` (list of `"METHOD /path"` strings for FastAPI handlers) |
+| `Repository` | repository name: the checkout's directory name (for example `incidentops-lab`) | `name`, `path` (absolute local checkout), `ingested_at`, `commit_sha` (recorded, not used for identity) |
+| `File` | `<repo>:<repo-relative POSIX path>` | `repository`, `path`, `module` (null outside source roots), `docstring` (module docstring), `has_parse_errors` |
+| `Class` | `<repo>:<module>:<qualified_name>` | `repository`, `symbol_id` (canonical, without `<repo>:`), `name`, `qualified_name`, `search_name`, `module`, `file`, `start_line`, `end_line` (the `def`/`class` line to the end; decorators excluded), `signature`, `docstring`, `decorators`, `source_hash`, `shadowed`; `summary`, `summary_source` from Step 6 |
+| `Function` | `<repo>:<module>:<qualified_name>` | as `Class`, plus `is_method`, `is_async`, `routes` (list of `"METHOD /path"` strings for FastAPI handlers, same-file router prefix only) |
+
+Every node except `Repository` carries `repository`, which scopes deletes and queries. `search_name` is the qualified name split into lower-case words (`OrderService.create_order` → `order service create order`), because the full-text analyzer keeps `create_order` as one token.
 
 The symbol ID without the `<repo>:` prefix (`<module>:<qualified_name>`) is the canonical symbol ID used in Postgres evidence.
 
@@ -47,14 +50,16 @@ The symbol ID without the `<repo>:` prefix (`<module>:<qualified_name>`) is the 
 | Type | From → To | Properties |
 |---|---|---|
 | `CONTAINS` | Repository → File | — |
-| `DEFINES` | File → Class/Function, Class → Function | — |
-| `IMPORTS` | File → File | `line`, `source: "static"` |
-| `CALLS` | Function → Function | `line`, `source: "static"`, `confidence: 1.0` |
+| `DEFINES` | File → Class/Function; Class → Function (methods, nested classes); Function → Function/Class (nested definitions) | — |
+| `IMPORTS` | File → File, one per pair | `line` (first import statement), `names` (imported names or modules), `source: "static"` |
+| `CALLS` | Function → Function/Class, one per pair | `file`, `line` (first call site), `lines` (all call sites), `source: "static"`, `confidence: 1.0`. A call to a Class is an instantiation |
+
+Imports of modules outside the repository and module-level calls (no calling function) are not edges.
 
 ### Decisions
 
-1. **Identity:** repository-relative POSIX paths and module-qualified names (fixes B1, plan Step 2; ✅ implemented in the analyzer as `Symbol.id`). Files outside source roots use `<file path>:<qualified_name>`. Redefinitions in one scope produce duplicate IDs (`SymbolIndex.duplicate_ids`); the Step 5 writer must handle them before the uniqueness constraint ([code-intelligence.md](code-intelligence.md#symbol-identity)).
-2. **Revisions:** one snapshot per repository (HEAD). Re-ingest deletes and rewrites the repository's subgraph in one transaction, so it is idempotent. Revision-aware graphs: Later.
+1. **Identity:** repository-relative POSIX paths and module-qualified names (fixes B1, plan Step 2; ✅ implemented in the analyzer as `Symbol.id`). Files outside source roots use `<file path>:<qualified_name>`. **Redefinitions** in one scope (`SymbolIndex.duplicate_ids`, [code-intelligence.md](code-intelligence.md#symbol-identity)): the **last** definition gets the canonical ID, because that is the one Python binds; earlier ones get `<canonical>@L<start_line>` and `shadowed: true`, so stack frames landing in them still map to a node. Calls to a redefined name are ambiguous in the analyzer and get no `CALLS` edge. Decided in Step 5.
+2. **Revisions:** one snapshot per repository (HEAD). Re-ingest deletes and rewrites the repository's subgraph in one write transaction, so it is idempotent and readers never see a half-written graph. Revision-aware graphs: Later. Because the subgraph is rewritten, node properties not derived from source (Step 6 summaries) must be restored from a cache keyed by `source_hash` on every ingest.
 3. **Provenance:** properties on relationships (`source`, `line`, `confidence`). Every MVP edge is `source: "static"` (from Tree-sitter).
 4. **Ambiguity:** unresolved or multi-candidate calls are **not** written as `CALLS` edges. The analyzer keeps their `unresolved_reason` and `candidates` as hints; the agent falls back to `grep_repository` for those.
 5. **Runtime links:** incidents and events stay in Postgres. Investigation evidence stores canonical symbol IDs; incidents are not mirrored into Neo4j.
@@ -62,19 +67,25 @@ The symbol ID without the `<repo>:` prefix (`<module>:<qualified_name>`) is the 
 
 ### Constraints and indexes
 
-- Uniqueness constraint on `id` for each label.
-- Full-text index `symbol_text` on `Class` and `Function` (`name`, `docstring`, `summary`).
-- Index on `Function.file` for frame-to-symbol lookup (file + line within `start_line..end_line`).
+- Uniqueness constraint on `id` for each label (`repository_id`, `file_id`, `class_id`, `function_id`).
+- Full-text index `symbol_text` on `Class` and `Function` (`name`, `search_name`, `docstring`, `summary`).
+- Range indexes on `Function.file` and `Class.file` for frame-to-symbol lookup (file + line within `start_line..end_line`), and on `repository` for `File`, `Class`, `Function` (scoped deletes and counts).
 
 ### Queries the agents need
 
+✅ `graph/queries.py` `GraphQueryService(driver, repository)`. Takes and returns canonical symbol IDs (the `<repo>:` prefix is internal). Results are overview dicts (`kind`, `symbol_id`, location, `signature`, `docstring`, `summary`, `routes`, …), never source, except `get_source`. All queries run as read transactions.
+
 | Service function | Use |
 |---|---|
-| `find_symbol_at(file, line)` | Stack frame → innermost Function/Class |
-| `search_symbols(text, limit)` | Full-text search |
+| `find_symbol_at(file, line)` | Stack frame → innermost Function/Class (smallest line span). `None` for module-level lines |
+| `search_symbols(text, limit ≤ 100)` | Full-text search; text is Lucene-escaped and identifier words are added (`checkout_order` → `checkout_order checkout order`) |
 | `get_overview(symbol_id)` | Tier 1–2 reading |
-| `get_neighbors(symbol_id, direction, depth ≤ 2, limit)` | Callers/callees/imports as overviews |
-| `get_source(symbol_id)` | Tier 3: read lines from the repository (read-only) |
+| `get_neighbors(symbol_id, direction, depth ≤ 2, limit ≤ 100)` | `callers`/`callees`: overviews with `distance` (shortest path) and `lines` (call sites of the last hop), nearest first. `imports`/`imported_by`: files of the symbol's file |
+| `get_source(symbol_id)` | Tier 3: read the symbol's lines from the checkout at `Repository.path` (read-only; paths outside the repository are refused). Reads the current file, which may differ from the ingested revision |
+
+## Measured on `incidentops-lab`
+
+2026-12-11, commit `b67aced`, via `POST /api/v1/repositories/ingest` twice: both runs completed with identical counts, matching the builder's expected counts: 1 Repository, 56 File, 32 Class, 135 Function nodes; 56 `CONTAINS`, 167 `DEFINES`, 86 `IMPORTS`, 80 `CALLS`; 0 shadowed definitions; no duplicate IDs in the database. About 45 s per run, almost all in the scanner (B11). Callers of `incidentops_lab_api.services.product_service:list_products` → `api.routes.products:list_products_endpoint` at line 57, the same frames as the Step 4 live stack trace. Callers of `backend/tests/test_cart.py:create_customer_token` → the 8 test functions (9 call sites) that grep finds. Lab `git status` and diff unchanged.
 
 ## Mapping from current analyzer output
 
