@@ -1,3 +1,5 @@
+"""Incident context for agents, read from PostgreSQL."""
+
 from datetime import datetime
 from uuid import UUID
 
@@ -11,7 +13,15 @@ def get_incident_context(
     db: Session,
     incident_id: UUID,
 ) -> dict:
-    """Retrieve incident details and its associated telemetry events."""
+    """Retrieve incident details and its associated telemetry events.
+
+    Read-only. Returns at most 100 events (``event_limit``), oldest first by
+    ``occurred_at``. ``retrieved_at`` is the server's local time, without a
+    time zone. Not registered as a LangChain tool, and not used by the API.
+
+    Raises:
+        LookupError: The incident does not exist.
+    """
 
     incident = db.get(Incident, incident_id)
 

@@ -1,3 +1,10 @@
+"""Prototype LangGraph investigation agent: an LLM loop with one tool.
+
+Not wired into the API: ``POST /api/v1/investigations/{id}/run`` runs the
+rule-based :mod:`incidentops_api.services.investigation_service`. This graph
+has no token budget, step recording or checkpointing.
+"""
+
 from langchain_core.messages import SystemMessage
 from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
@@ -27,10 +34,22 @@ tools = [search_repository]
 
 
 def build_investigation_graph():
+    """Compile the agent graph, which alternates ``agent`` and ``tools`` nodes.
+
+    The ``agent`` node calls the configured LLM, with :data:`tools` bound, on
+    :data:`SYSTEM_PROMPT` plus the conversation. ``tools_condition`` routes to
+    the ``tools`` node when the reply requests tool calls and ends the run when
+    it does not. The prompt's rules are guidance only; what the agent can do is
+    limited by its tools (here, read-only repository search).
+
+    Raises:
+        ValueError: From :func:`get_llm`, when the LLM is not configured.
+    """
     llm = get_llm()
     llm_with_tools = llm.bind_tools(tools)
 
     def agent_node(state: InvestigationState):
+        """Call the model on the system prompt plus the conversation so far."""
         messages = [
             SystemMessage(content=SYSTEM_PROMPT),
             *state["messages"],

@@ -1,3 +1,9 @@
+"""LangChain tools over the target repository's source code. Read-only.
+
+A tool's docstring is the description the LLM sees, so it is written for
+the model.
+"""
+
 from langchain_core.tools import tool
 
 from incidentops_api.services.evidence_service import search_source_code
