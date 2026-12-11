@@ -1,14 +1,34 @@
+"""Resolution of parsed import statements to repository modules and files."""
+
 from incidentops_api.code_intelligence.bindings import ImportBinding
 from incidentops_api.code_intelligence.modules import ModuleIndex
 from incidentops_api.code_intelligence.parser import ImportEntity
 
 
 class ImportResolver:
+    """Turns parsed :class:`ImportEntity` records into :class:`ImportBinding` records.
+
+    Only imports that land in a repository module produce bindings. Imports of
+    the standard library or third-party packages, star imports and ambiguous
+    module names produce none; call resolution then treats those names as
+    external or unknown.
+    """
+
     def build_bindings(
         self,
         imports_by_file: dict[str, list[ImportEntity]],
         module_index: ModuleIndex,
     ) -> dict[str, list[ImportBinding]]:
+        """The bindings each file's imports create, keyed by repository-relative path.
+
+        - ``import a.b`` or ``import a.b as x``: a module binding with local name
+          ``a`` (or ``x``), if ``a.b`` is a repository module.
+        - ``from m import name``: a module binding when ``m.name`` is itself a
+          module, otherwise a symbol binding to ``m``'s file. Whether ``m`` really
+          defines ``name`` is checked later, during call resolution.
+        - Relative imports are resolved against the importing file's module; a file
+          without a module name cannot resolve them.
+        """
         bindings_by_file: dict[str, list[ImportBinding]] = {}
 
         for file_path, imports in imports_by_file.items():
@@ -106,6 +126,19 @@ class ImportResolver:
         relative_module: str,
         is_package: bool = False,
     ) -> str | None:
+        """Absolute module name for a possibly relative one: ``..models`` imported in
+        ``app.services.orders`` gives ``app.models``.
+
+        Args:
+            current_module: Module containing the import.
+            relative_module: Module text of the import, with its leading dots.
+            is_package: Whether ``current_module`` is a package ``__init__``, for
+                which a single dot means the package itself.
+
+        Returns:
+            The absolute name, or ``None`` when the dots climb above the top-level
+            package. Absolute names are returned unchanged.
+        """
         if not relative_module.startswith("."):
             return relative_module
 

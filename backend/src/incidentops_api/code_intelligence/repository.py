@@ -1,3 +1,5 @@
+"""Discovery of a repository's source files for code analysis. Read-only."""
+
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -50,6 +52,10 @@ DEFAULT_SOURCE_EXTENSIONS = {
 
 @dataclass(frozen=True)
 class RepositoryFile:
+    """A source file found by the scanner. ``path`` is repository-relative POSIX,
+    the file identity used throughout code intelligence and the graph.
+    """
+
     path: str
     absolute_path: Path
     extension: str
@@ -57,6 +63,17 @@ class RepositoryFile:
 
 
 class RepositoryScanner:
+    """Lists the source files of a repository checkout.
+
+    Skips symlinks, files inside a directory named in ``ignored_dirs`` (at any
+    depth), files matched by the root ``.gitignore`` (nested ``.gitignore``
+    files are not read), other extensions, and files larger than
+    ``max_file_size_bytes``. Never writes to the repository.
+
+    Raises:
+        NotADirectoryError: On construction, when the path is not a directory.
+    """
+
     def __init__(
         self,
         repository_path: str | Path,
@@ -98,6 +115,10 @@ class RepositoryScanner:
             )
 
     def scan(self) -> list[RepositoryFile]:
+        """Return the discovered files sorted by path, so analysis is deterministic.
+
+        Files whose size cannot be read are skipped.
+        """
         discovered_files = []
 
         for file_path in self.repository_path.rglob("*"):

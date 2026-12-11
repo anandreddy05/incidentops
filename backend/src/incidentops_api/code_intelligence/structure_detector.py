@@ -1,3 +1,7 @@
+"""Infers a Python project's source roots, packages and modules from where its
+``__init__.py`` files are.
+"""
+
 from collections import defaultdict
 from pathlib import Path
 
@@ -10,11 +14,22 @@ from incidentops_api.code_intelligence.structure import (
 
 
 class PythonProjectStructureDetector:
+    """Heuristic layout detection that reports doubts as warnings instead of
+    failing. Reads the file system; writes nothing.
+    """
+
     def detect(
         self,
         repository_path: str | Path,
         source_files: list[str | Path],
     ) -> PythonProjectStructure:
+        """Detect the layout of ``source_files`` inside ``repository_path``.
+
+        Non-Python files, missing files and paths outside the repository are
+        ignored. A source root is the parent directory of a top-level package (a
+        package whose ancestors are not packages), so ``backend/src/app/__init__.py``
+        makes ``backend/src`` a root.
+        """
         repository_path = Path(repository_path).resolve()
 
         files = [self._resolve_file(repository_path, file) for file in source_files]
@@ -58,6 +73,8 @@ class PythonProjectStructureDetector:
         repository_path: Path,
         file_path: str | Path,
     ) -> Path | None:
+        """Absolute path of ``file_path``, or ``None`` if it is outside the
+        repository."""
         file_path = Path(file_path)
 
         if not file_path.is_absolute():
@@ -77,6 +94,9 @@ class PythonProjectStructureDetector:
         repository_path: Path,
         files: list[Path],
     ) -> set[Path]:
+        """Every directory between a file and the repository root (exclusive) that
+        contains ``__init__.py``.
+        """
         directories = {file.parent for file in files}
 
         package_directories = set()
@@ -101,6 +121,7 @@ class PythonProjectStructureDetector:
         repository_path: Path,
         package_directories: set[Path],
     ) -> list[PythonPackage]:
+        """One :class:`PythonPackage` per package directory, sorted by path."""
         packages = []
 
         for directory in sorted(package_directories):
@@ -125,6 +146,11 @@ class PythonProjectStructureDetector:
         package_directories: set[Path],
         warnings: list[str],
     ) -> list[PythonSourceRoot]:
+        """The parents of the top-level packages, each with confidence 0.85.
+
+        Appends warnings for files outside every package, for finding no root and
+        for finding more than one.
+        """
         top_level_packages = {
             package
             for package in package_directories
@@ -191,6 +217,11 @@ class PythonProjectStructureDetector:
         source_roots: list[PythonSourceRoot],
         warnings: list[str],
     ):
+        """Module names of the files under exactly one source root.
+
+        Files under no root are skipped silently; files under several roots are
+        skipped with a warning. An ``__init__.py`` takes its package's name.
+        """
         modules = []
 
         for file in files:

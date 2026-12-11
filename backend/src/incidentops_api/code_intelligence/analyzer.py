@@ -1,3 +1,7 @@
+"""Entry point of code intelligence: from a repository path to resolved
+symbols, imports and calls. Deterministic and read-only.
+"""
+
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -27,6 +31,12 @@ from incidentops_api.code_intelligence.symbols import (
 
 @dataclass
 class RepositoryAnalysis:
+    """Everything known about a repository after one analysis.
+
+    ``files`` lists every scanned source file, in any language; only Python
+    files are parsed. All paths are repository-relative POSIX.
+    """
+
     repository_path: str
     files: list[RepositoryFile] = field(default_factory=list)
     parse_results: list[ParseResult] = field(default_factory=list)
@@ -38,18 +48,27 @@ class RepositoryAnalysis:
 
     @property
     def total_files(self) -> int:
+        """Number of scanned source files, Python or not."""
         return len(self.files)
 
     @property
     def parsed_files(self) -> int:
+        """Number of Python files parsed."""
         return len(self.parse_results)
 
     @property
     def files_with_errors(self) -> list[str]:
+        """Files Tree-sitter parsed with syntax errors. What could be parsed is still
+        extracted from them.
+        """
         return [result.file_path for result in self.parse_results if result.has_errors]
 
 
 class RepositoryAnalyzer:
+    """Runs the pipeline: scan, parse, detect the layout, index modules, then
+    resolve symbols, imports and calls.
+    """
+
     def __init__(self) -> None:
         self.parser = PythonParser()
         self.module_indexer = ModuleIndexer()
@@ -61,6 +80,21 @@ class RepositoryAnalyzer:
         repository_path: str | Path,
         source_root: str | Path | None = None,
     ) -> RepositoryAnalysis:
+        """Analyze the repository at ``repository_path`` without modifying it.
+
+        When no package layout is detected (a flat repository of scripts), modules
+        are named from the repository root.
+
+        Args:
+            repository_path: Local checkout to analyze.
+            source_root: Optional source root, absolute inside the repository or
+                repository-relative, used instead of the detected ones.
+
+        Raises:
+            NotADirectoryError: The path is not a directory.
+            ValueError: ``source_root`` is outside the repository or does not exist.
+            OSError: A source file cannot be read.
+        """
         repository_path = Path(repository_path).resolve()
 
         scanner = RepositoryScanner(repository_path)

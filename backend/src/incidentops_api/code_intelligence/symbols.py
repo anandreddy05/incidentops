@@ -1,3 +1,11 @@
+"""Symbol table and static call resolution over parsed files.
+
+Resolution is conservative. A call becomes a fact (resolved) only when
+exactly one definition matches. Otherwise it records why it stayed
+unresolved (a ``REASON_*`` value) and, where useful, candidate symbols as
+hints for agents.
+"""
+
 from dataclasses import dataclass, field
 
 from incidentops_api.code_intelligence.bindings import ImportBinding
@@ -35,6 +43,12 @@ symbols, if any."""
 
 @dataclass(frozen=True)
 class Symbol:
+    """A definition with a stable identity: the unit the graph and agents address.
+
+    Equality and hashing use naming, kind and location only; the descriptive
+    fields (signature, docstring and so on) do not affect identity.
+    """
+
     name: str
     qualified_name: str
     entity_type: str
@@ -66,6 +80,14 @@ class Symbol:
 
 @dataclass
 class ResolvedCall:
+    """A parsed call and the outcome of resolving it.
+
+    ``resolved_symbol`` is set only for a unique match. Otherwise
+    ``unresolved_reason`` holds a ``REASON_*`` value and ``candidates`` lists the
+    ambiguous matches or same-named hints (none for external names).
+    ``caller_symbol`` is the enclosing definition when it is unique in its file.
+    """
+
     caller: str | None
     callee: str
     file_path: str
@@ -78,11 +100,18 @@ class ResolvedCall:
 
     @property
     def is_resolved(self) -> bool:
+        """Whether the call resolved to exactly one symbol."""
         return self.resolved_symbol is not None
 
 
 @dataclass
 class SymbolIndex:
+    """All symbols of a repository, with its imports and resolved calls.
+
+    Symbols are indexed by simple name, by file and by canonical ID. An ID maps
+    to several symbols when a name is defined more than once in one scope.
+    """
+
     symbols: dict[str, list[Symbol]] = field(default_factory=dict)
     symbols_by_file: dict[str, list[Symbol]] = field(default_factory=dict)
     symbols_by_id: dict[str, list[Symbol]] = field(default_factory=dict)
@@ -98,14 +127,17 @@ class SymbolIndex:
     resolved_calls: list[ResolvedCall] = field(default_factory=list)
 
     def add_symbol(self, symbol: Symbol) -> None:
+        """Register a symbol under its name, its file and its ID."""
         self.symbols.setdefault(symbol.name, []).append(symbol)
         self.symbols_by_file.setdefault(symbol.file_path, []).append(symbol)
         self.symbols_by_id.setdefault(symbol.id, []).append(symbol)
 
     def find_by_name(self, name: str) -> list[Symbol]:
+        """Every symbol with this simple name, in any file."""
         return self.symbols.get(name, [])
 
     def find_by_file(self, file_path: str) -> list[Symbol]:
+        """Symbols defined in a repository-relative file, in parse order."""
         return self.symbols_by_file.get(file_path, [])
 
     def find_by_id(self, symbol_id: str) -> Symbol | None:
@@ -123,6 +155,9 @@ class SymbolIndex:
         }
 
     def find_in_file(self, file_path: str, qualified_name: str) -> list[Symbol]:
+        """Symbols in ``file_path`` with this qualified name; several if it is
+        defined more than once.
+        """
         return [
             symbol
             for symbol in self.find_by_file(file_path)
@@ -140,6 +175,8 @@ class _Outcome:
 
 
 class SymbolResolver:
+    """Builds a :class:`SymbolIndex` and resolves every call against it."""
+
     def __init__(self) -> None:
         self.import_resolver = ImportResolver()
 
@@ -148,6 +185,13 @@ class SymbolResolver:
         parse_results: list[ParseResult],
         module_index: ModuleIndex | None = None,
     ) -> SymbolIndex:
+        """Index the definitions in ``parse_results`` and resolve their calls.
+
+        Three passes: register every definition, resolve imports to bindings, then
+        resolve calls, so a call can reach a definition in any file whatever the
+        order. Without ``module_index``, symbol IDs use file paths and no imports
+        resolve.
+        """
         index = SymbolIndex()
 
         # Step 1: Register all declarations.
@@ -181,6 +225,7 @@ class SymbolResolver:
 
     @staticmethod
     def _create_symbol(entity: CodeEntity, module: str | None) -> Symbol:
+        """Symbol for a parsed entity, qualified by its parent's name."""
         qualified_name = (
             f"{entity.parent}.{entity.name}" if entity.parent else entity.name
         )
@@ -207,6 +252,12 @@ class SymbolResolver:
     # ------------------------------------------------------------------
 
     def _resolve_call(self, call: FunctionCall, index: SymbolIndex) -> ResolvedCall:
+        """Resolve one call and classify the outcome.
+
+        The caller symbol is set only when its qualified name is unique in the
+        file. After deduplication, one candidate resolves the call, several make it
+        ``ambiguous``, and none keeps the rule's reason plus same-named hints.
+        """
         caller_symbol = None
         if call.caller:
             callers = index.find_in_file(call.file_path, call.caller)
@@ -245,6 +296,7 @@ class SymbolResolver:
         caller_symbol: Symbol | None,
         index: SymbolIndex,
     ) -> _Outcome:
+        """Apply the first resolution rule that fits the shape of the callee."""
         callee = call.callee
 
         # Rule 1: instance method calls, `self.method()`.
@@ -286,6 +338,10 @@ class SymbolResolver:
         caller_symbol: Symbol | None,
         index: SymbolIndex,
     ) -> _Outcome:
+        """``self.method()`` inside a method: the method of that name on the caller's
+        class, in the same file. Inherited methods are not followed, and
+        ``self.attr.method()`` has an unknown receiver.
+        """
         method_name = call.callee.removeprefix("self.")
 
         # `self.repo.save()`: the attribute's type is unknown.
@@ -347,6 +403,12 @@ class SymbolResolver:
         return _Outcome(methods) if methods else None
 
     def _imported_attribute(self, call: FunctionCall, index: SymbolIndex) -> _Outcome:
+        """Dotted calls through an import: ``module.func()``, ``pkg.mod.func()`` or
+        ``ImportedClass.method()``.
+
+        A head name imported from outside the repository gives ``external_import``;
+        one bound by no import (a local variable, say) gives ``unknown_receiver``.
+        """
         bindings = index.import_bindings_by_file.get(call.file_path, [])
         callee = call.callee
         head = callee.split(".", 1)[0]
@@ -408,6 +470,13 @@ class SymbolResolver:
 
     @staticmethod
     def _imported_name(call: FunctionCall, index: SymbolIndex) -> _Outcome | None:
+        """A bare name bound by ``from module import name``.
+
+        Returns ``None`` when no symbol import binds the name, so lexical lookup
+        applies next. When several imports bind the name and only one of them
+        reaches a definition, the call is ambiguous: which import wins depends on
+        control flow.
+        """
         bindings = [
             binding
             for binding in index.import_bindings_by_file.get(call.file_path, [])

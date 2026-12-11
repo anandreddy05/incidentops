@@ -1,3 +1,10 @@
+"""Tree-sitter parsing of Python source into definitions, imports and calls.
+
+Purely syntactic and deterministic: no code is imported or executed, and
+names are not resolved here (see :mod:`.symbols`). Lines and columns are
+1-based.
+"""
+
 import ast
 import hashlib
 import inspect
@@ -49,6 +56,16 @@ class RouteInfo:
 
 @dataclass
 class CodeEntity:
+    """A class, function or method definition found in a file.
+
+    ``parent`` is the qualified name of the enclosing class or function
+    (``None`` at module level). ``source_code`` and the line range cover the
+    ``def`` or ``class`` statement without its decorators, while
+    ``source_hash`` (SHA-256) also covers the decorators, so changing a
+    decorator changes the hash. ``signature`` is the header on one line, such as
+    ``async def f(a: int) -> str`` or ``class C(Base)``.
+    """
+
     name: str
     entity_type: str
     file_path: str
@@ -68,12 +85,20 @@ class CodeEntity:
 
 @dataclass
 class ImportedSymbol:
+    """One name in an import: ``name`` as written (dotted for ``import a.b``, ``*``
+    for a star import) and its ``as`` alias.
+    """
+
     name: str
     alias: str | None = None
 
 
 @dataclass
 class ImportEntity:
+    """One import statement. ``module`` is empty for ``import x`` and holds the
+    source module of ``from x import y``, with leading dots when relative.
+    """
+
     module: str
     imported_names: list[ImportedSymbol]
     file_path: str
@@ -84,6 +109,14 @@ class ImportEntity:
 
 @dataclass
 class FunctionCall:
+    """A call expression, unresolved.
+
+    ``callee`` is the text of the called expression (``self.save``,
+    ``orders.create``). ``caller`` is the qualified name of the enclosing
+    function or method, or ``None`` when the call is not inside one. Calls in
+    decorators and default values belong to the scope around the definition.
+    """
+
     caller: str | None
     callee: str
     file_path: str
@@ -93,6 +126,10 @@ class FunctionCall:
 
 @dataclass
 class ParseResult:
+    """Everything extracted from one file. ``has_errors`` is set when Tree-sitter
+    had to recover from syntax errors; extraction is then partial.
+    """
+
     file_path: str
     language: str
     entities: list[CodeEntity]
@@ -106,12 +143,22 @@ class ParseResult:
 
 
 class PythonParser:
+    """Extracts definitions, imports, calls, docstrings and FastAPI routes from
+    Python source with Tree-sitter.
+
+    Not thread-safe: it keeps the router names of the file being parsed between
+    calls. Use one instance per thread.
+    """
+
     def __init__(self) -> None:
         self.parser = Parser(PYTHON_LANGUAGE)
         # Route receivers of the file being parsed (set by parse_source).
         self._router_prefixes: dict[str, str] = {}
 
     def parse_file(self, file_path: str | Path) -> ParseResult:
+        """Parse a file from disk. Its path is recorded as given (POSIX form), so pass
+        a repository-relative path to get paths that match the graph.
+        """
         file_path = Path(file_path)
         source_bytes = file_path.read_bytes()
 
@@ -125,6 +172,12 @@ class PythonParser:
         source_bytes: bytes,
         file_path: str = "<memory>",
     ) -> ParseResult:
+        """Parse source bytes. ``file_path`` only labels the results.
+
+        Invalid syntax does not raise; it sets ``has_errors``. Router assignments
+        are collected before the walk, so routes are found even when the decorated
+        handler comes before the router's definition in the file.
+        """
         tree = self.parser.parse(source_bytes)
 
         entities: list[CodeEntity] = []
@@ -164,6 +217,13 @@ class PythonParser:
         parent_class: str | None = None,
         current_function: str | None = None,
     ) -> None:
+        """Walk the syntax tree depth first, collecting definitions, imports and calls.
+
+        ``parent_class`` is the qualified name of the class whose body is being
+        visited, ``current_function`` that of the enclosing function, which is the
+        scope recorded on calls. Inside a function body ``parent_class`` is reset,
+        so definitions there get the function as their parent and are not methods.
+        """
 
         # 1. Extract classes
         if node.type == "class_definition":
@@ -362,6 +422,11 @@ class PythonParser:
         return_annotation: str | None = None,
         find_routes: bool = False,
     ) -> CodeEntity:
+        """Build a :class:`CodeEntity` for a class or function node.
+
+        Routes are extracted from its decorators only when ``find_routes`` is set,
+        which the caller does for module-level functions.
+        """
         # Decorators belong to the definition: they are part of its hash.
         decorator_nodes: list[Node] = []
         hashed_node = node
@@ -544,6 +609,7 @@ class PythonParser:
         parameters_node: Node | None,
         source_bytes: bytes,
     ) -> list[str]:
+        """Source text of each parameter or base class, comments excluded."""
         if parameters_node is None:
             return []
 
@@ -559,6 +625,8 @@ class PythonParser:
         source_bytes: bytes,
         file_path: str,
     ) -> ImportEntity:
+        """``import a.b, c as d`` as an :class:`ImportEntity` with an empty
+        ``module``."""
         imported_names: list[ImportedSymbol] = []
 
         for child in node.named_children:
@@ -594,6 +662,9 @@ class PythonParser:
         source_bytes: bytes,
         file_path: str,
     ) -> ImportEntity:
+        """``from m import a, b as c`` (or ``*``) as an :class:`ImportEntity`,
+        ``is_relative`` when ``m`` starts with a dot.
+        """
         module_node = node.child_by_field_name("module_name")
 
         module = self._get_node_text(
@@ -642,6 +713,7 @@ class PythonParser:
         node: Node | None,
         source_bytes: bytes,
     ) -> str:
+        """Source text of a node, or an empty string for ``None``."""
         if node is None:
             return ""
 
