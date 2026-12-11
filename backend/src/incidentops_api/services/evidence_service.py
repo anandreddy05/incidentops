@@ -2,7 +2,6 @@ from pathlib import Path
 
 from incidentops_api.core.config import get_settings
 
-
 ALLOWED_SUFFIXES = {".py"}
 IGNORED_DIRS = {
     ".git",

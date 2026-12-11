@@ -3,7 +3,6 @@ from pathlib import Path
 
 import pathspec
 
-
 DEFAULT_IGNORED_DIRS = {
     ".git",
     ".venv",
