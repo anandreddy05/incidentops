@@ -10,6 +10,7 @@ requires-python = ">=3.13"
 dependencies = [
     "alembic>=1.20.1",
     "fastapi>=0.165.0",
+    "httpx>=0.29.0",
     "langchain>=1.5.2",
     "langchain-openai>=1.8.5",
     "langchain-sarvam>=0.1.2",
@@ -33,7 +34,6 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
-    "httpx>=0.29.0",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
 ]

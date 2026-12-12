@@ -4,7 +4,7 @@
 
 **Current goal: a working MVP, built step by step from [plan.md](plan.md).** Flow: error in `incidentops-lab` → incident with stack trace → graph-guided investigation agent → if code and confident: coding agent writes fix + regression test → human approves → branch pushed and PR opened → CI. Otherwise: report with likely cause and suggested actions. Every LLM and tool call is traced with tokens, cost and latency, and evals measure quality. Work on the current plan step; anything not in the plan is out of scope unless the user asks.
 
-**Reality check:** this is an early-stage backend. Incident and event intake work. Repository ingestion (`POST /api/v1/repositories/ingest`) runs the Tree-sitter analysis, adds docstring or LLM summaries (cached in Postgres), and writes the code graph to Neo4j. `POST /api/v1/investigations/{id}/run` starts the LangGraph investigation agent in the background; it reads incident events and the code graph through read-only tools and stores a structured report. Metrics, the confidence gate, evals and the coding agent do not exist yet. There is no frontend. Read [docs/project-status.md](docs/project-status.md) before assuming anything works.
+**Reality check:** this is an early-stage backend. Incident and event intake work. Repository ingestion (`POST /api/v1/repositories/ingest`) runs the Tree-sitter analysis, adds docstring or LLM summaries (cached in Postgres), and writes the code graph to Neo4j. `POST /api/v1/investigations/{id}/run` starts the LangGraph investigation agent in the background; it reads incident events, the lab's Prometheus metrics and the code graph through read-only tools and stores a structured report. Only confident code reports pass the confidence gate (`completed`); the rest end as `needs_review`. Evals and the coding agent do not exist yet. There is no frontend. Read [docs/project-status.md](docs/project-status.md) before assuming anything works.
 
 ## Architectural principles (binding)
 
@@ -21,7 +21,7 @@
 
 ## Stack
 
-Python 3.13, uv, FastAPI, SQLAlchemy 2 (sync, psycopg 3), Pydantic v2, Alembic, PostgreSQL 16, Neo4j 5 (async driver), tree-sitter + tree-sitter-python, LangGraph/LangChain, langchain-sarvam, pytest, Ruff, Docker Compose. Planned: Next.js + React Flow (frontend), LangGraph Postgres checkpointer, GitHub API via httpx (PRs), Prometheus HTTP API (metrics tool).
+Python 3.13, uv, FastAPI, SQLAlchemy 2 (sync, psycopg 3), Pydantic v2, Alembic, PostgreSQL 16, Neo4j 5 (async driver), tree-sitter + tree-sitter-python, LangGraph/LangChain, langchain-sarvam, httpx (Prometheus HTTP API), pytest, Ruff, Docker Compose. Planned: Next.js + React Flow (frontend), LangGraph Postgres checkpointer, GitHub API via httpx (PRs).
 
 ## Where things are
 

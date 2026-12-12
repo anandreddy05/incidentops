@@ -101,9 +101,9 @@ erDiagram
 |---|---|
 | `incidents.status` | `open`, `investigating`, `resolved`, `closed` (only PATCH validates these) |
 | `incidents.severity` | Free string; ingestion uses `high` |
-| `investigations.status` | `pending`, `running`, `completed`, `failed` (response schema `Literal`) |
+| `investigations.status` | `pending`, `running`, `completed` (passed the confidence gate, since Step 9), `needs_review` (a report that did not), `failed` (response schema `Literal`) |
 | `investigations.category` | `code`, `infrastructure`, `configuration`, `unknown` |
-| `investigations.report` | `evidence[]` (`kind` `code`/`event`, `note`, `symbol_id`, `file`, `line`, `event_id`, `verified`), `suggested_actions[]`, `stop_reason` (`finished`, `token_budget`, `step_limit`) |
+| `investigations.report` | `evidence[]` (`kind` `code`/`event`/`metric`, `note`, `symbol_id`, `file`, `line`, `event_id`, `metric`, `verified`, `value`), `suggested_actions[]`, `stop_reason` (`finished`, `token_budget`, `step_limit`) |
 | `investigations.error` | `<exception type>: <message>`, or `interrupted` after a restart |
 | `investigations.findings[]` | Only on rows from before the agent (Step 8). Objects with `type` (`missing_telemetry`, `event_summary`, `http_5xx`, `source_code_evidence`), `description`, `evidence_event_ids`, optional `evidence` |
 | `repository_ingestions.status` | `pending`, `running`, `completed`, `failed` |
@@ -138,7 +138,6 @@ Decided 2026-12-11 for [plan.md](../../plan.md). 📋 Not implemented. Exact col
 
 | Change | Step | Purpose |
 |---|---|---|
-| `investigations.status` adds `needs_review` | 9 | Confidence gate |
 | `remediations`: `id`, `investigation_id`, `status` (`running`/`awaiting_review`/`revising`/`approved`/`rejected`/`pr_opened`/`failed`), `branch`, `workspace_path`, `diff`, `test_results` (JSON), `attempts`, `review_rounds`, `pr_url`, `error`, timestamps | 12 | Coding agent output and lifecycle |
 | `approvals`: `id`, `remediation_id`, `decision` (`approve`/`reject`), `comment`, `actor`, `created_at` | 13 | Human decisions; the push service requires an `approve` row |
 | LangGraph checkpoint tables (created by the Postgres checkpointer) | 13 | Pause/resume across restarts |

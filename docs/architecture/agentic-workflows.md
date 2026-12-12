@@ -52,8 +52,8 @@ flowchart TD
     E[Incident] --> I[Investigation agent]
     I --> R[Structured report]
     R --> G{category = code<br/>and confidence ≥ threshold?}
-    G -->|no| N[status: completed or needs_review<br/>report with suggested actions]
-    G -->|yes| C[Coding agent]
+    G -->|no| N[status: needs_review<br/>report with suggested actions]
+    G -->|yes, status: completed| C[Coding agent]
     C --> V[run_tests in clone]
     V -->|fail, attempts ≤ 2| C
     V --> H[interrupt: human review]
@@ -63,7 +63,7 @@ flowchart TD
 
 ### Investigation agent
 
-✅ Implemented in plan Step 8, except the parts marked Step 9. `agents/investigation_agent.py` `build_investigation_graph(tools)`:
+✅ Implemented in plan Steps 8 and 9. `agents/investigation_agent.py` `build_investigation_graph(tools)`:
 
 ```mermaid
 flowchart LR
@@ -86,9 +86,9 @@ flowchart LR
 | `get_neighbors(symbol_id, direction, depth≤2)` | Callers/callees/imports as overviews only, never source | 15 | 1–2 |
 | `read_symbol_source(symbol_id)` | Source of one symbol with line numbers | 12,000 characters, whole lines | 3 |
 | `grep_repository(query)` | Fallback text search (`evidence_service`) | 10 lines | — |
-| `query_metrics(service)` | 📋 Step 9: error rate, p95 latency, target `up` from the lab Prometheus | | — |
+| `query_metrics()` | Target `up`, requests, 5xx, error rate and p95 latency from the lab Prometheus, before and during the incident and now ([below](#not-code-branch)) | 3 snapshots | — |
 
-An unknown symbol ID is an error, not an empty result. Without Neo4j the run continues: the graph tools return an error that points to `grep_repository`.
+An unknown symbol ID is an error, not an empty result. A list tool without results answers "No results": LangGraph passes an empty list through as message content, which Sarvam rejects. Without Neo4j the run continues: the graph tools return an error that points to `grep_repository`.
 
 **Tiered reading.** The prompt and tool design push the agent to start from the stack frames, read overviews (tier 1–2) of the frames and their neighbors, and call `read_symbol_source` only for the few symbols it suspects. Neighbor tools never return source. This is the main lever on token cost and latency; evals compare it with a naive grep + whole-file baseline.
 
@@ -104,16 +104,21 @@ An unknown symbol ID is an error, not an empty result. Without Neo4j the run con
 | `category` | `code` · `infrastructure` · `configuration` · `unknown` |
 | `root_cause` | One or two sentences |
 | `confidence` | 0–1, the model's own estimate; not calibrated until the evals (Step 10) |
-| `evidence[]` | `kind` (`code`/`event`; `metric` in Step 9), `symbol_id` or `event_id`, `file`, `line`, `note`. For `code`, the first item is the function to change |
+| `evidence[]` | `kind` (`code`/`event`/`metric`), `symbol_id`, `event_id` or `metric` (such as `during_incident.error_rate`), `file`, `line`, `note`. For `code`, the first item is the function to change |
 | `suggested_actions[]` | Short actionable steps |
 
-**Evidence check.** The backend looks up every cited symbol (in the graph, at that file and line) and event (of this incident) and stores the result as `verified`. This catches invented references. It does not confirm the `note`, which stays the LLM's claim. The stored report also has `stop_reason`: `finished`, `token_budget` or `step_limit`.
+**Evidence check.** The backend looks up every cited symbol (in the graph, at that file and line) and event (of this incident), and checks that a cited metric was returned to the agent in this run, and stores the result as `verified`. For metrics it also stores the `value` Prometheus reported. This catches invented and mistyped references. It does not confirm the `note`, which stays the LLM's claim. The stored report also has `stop_reason`: `finished`, `token_budget` or `step_limit`.
 
 **Errors.** Tool errors go back to the agent as tool messages. LLM errors are retried twice with backoff, then the run fails.
 
-**Not-code branch.** 📋 Step 9. The prompt already describes the categories; Prometheus signals (target down, latency spike) are missing.
+<a id="not-code-branch"></a>**Not-code branch.** ✅ Step 9. The prompt makes the agent decide from the exception type and message first: errors from a dependency or about a setting point outside the code and lead to `query_metrics`; errors such as `AttributeError` lead to the source without metrics. `services/metrics_service.py` `PrometheusMetrics` reads the metrics with fixed PromQL for one scrape job (`PROMETHEUS_JOB`); the agent passes no arguments.
 
-**Confidence gate.** 📋 Step 9. Only `category == code` and `confidence ≥ REMEDIATION_MIN_CONFIDENCE` (default 0.7) continue to the coding agent. A code-category report below the threshold gets status `needs_review`; a human can still start remediation manually. Consider `stop_reason` too: in Step 8's check a run cut off by its budget blamed the wrong function with confidence 0.7.
+- Each snapshot covers 5 minutes: up to the incident's creation, up to 30 s after its newest event (the event is sent before its request is counted and scraped), and now. An investigation started late therefore still sees the incident.
+- Counts do not use `increase()`: the first 5xx of a route creates a new series that starts at 1, which `increase()` reports as 0.
+- `null` means no data; an unreachable Prometheus or an unknown job is an error that says it proves nothing about the service.
+- Limits: p95 is capped by the lab's largest histogram bucket (10 s), and requests still hanging are not counted. All metrics are for the whole service, not per route.
+
+**Confidence gate.** ✅ Step 9. `investigation_service.passes_remediation_gate`: only `category == code`, `confidence ≥ REMEDIATION_MIN_CONFIDENCE` (default 0.7) and `stop_reason == finished` may continue to the coding agent; the run then ends as `completed`. Every other report ends as `needs_review`, including infrastructure and configuration ones, where a human has to act; a human can still start remediation manually. `stop_reason` counts because in Step 8's check a run cut off by its budget blamed the wrong function with confidence 0.7. Step 12 must call this function rather than trust `completed`, because runs from before Step 9 are `completed` without having passed it.
 
 ### Coding agent (MVP design)
 

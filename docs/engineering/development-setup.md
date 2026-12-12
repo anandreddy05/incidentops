@@ -27,7 +27,8 @@ Copy `.env.example` to `.env` at the **repository root** (both Compose and `core
 | `LLM_PROVIDER`, `LLM_MODEL`, `SARVAM_API_KEY`, `OPENAI_API_KEY` | `core/llm.py` | Used by ingestion for code summaries (without a key, only docstrings are used) and by the investigation agent (without a key, starting one returns 503) |
 | `SUMMARIES_ENABLED`, `SUMMARY_CONCURRENCY`, `SUMMARY_MAX_SOURCE_CHARS` | `ingestion_service`, `summary_service` | Optional; defaults `true`, 4, 4000 |
 | `INVESTIGATION_TOKEN_BUDGET`, `INVESTIGATION_MAX_OUTPUT_TOKENS`, `INVESTIGATION_REASONING_EFFORT` | investigation agent | Optional; defaults 60000, 8192, `low` |
-| *Planned:* Prometheus, workspace and GitHub settings | MVP steps 1–13 | Listed in [backend.md](../architecture/backend.md#new-settings); add each to `.env.example` in the step that introduces it |
+| `PROMETHEUS_URL`, `PROMETHEUS_JOB`, `REMEDIATION_MIN_CONFIDENCE` | investigation agent, confidence gate | Optional; defaults `http://localhost:9090`, `incidentops-lab-api`, 0.7. Prometheus scrapes the lab API on port 8001 |
+| *Planned:* Workspace and GitHub settings | MVP steps 1–13 | Listed in [backend.md](../architecture/backend.md#new-settings); add each to `.env.example` in the step that introduces it |
 
 ## Commands
 

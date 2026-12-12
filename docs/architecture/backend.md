@@ -13,6 +13,7 @@ backend/src/incidentops_api/
 ├── services/
 │   ├── investigation_service.py  # background agent run: claim, run, store report
 │   ├── investigation_context.py  # what the agent may read; caps, evidence check
+│   ├── metrics_service.py        # Prometheus metrics of the target service
 │   ├── telemetry_service.py      # stack-frame normalization, incident fingerprint
 │   ├── ingestion_service.py      # background repository → graph ingestion
 │   ├── step_recorder.py          # StepRecorder: LLM/tool calls → agent_steps
@@ -94,7 +95,7 @@ Order is kept: outermost first, so the last normalized frame is the innermost re
 
 ### Investigation run
 
-Plan Step 8 (`services/investigation_service.py`). The endpoint claims the investigation with one conditional update (`pending` → `running`, so a second request gets 409) and schedules `run_investigation` as a FastAPI background task, which: builds an `InvestigationContext` for the incident (with a `GraphQueryService`, or without one if Neo4j is down) → runs the agent with a `StepRecorder` ([agentic-workflows.md](agentic-workflows.md#investigation-agent)) → checks the cited evidence → stores the report and `completed`. Any exception, or a run longer than 15 minutes, sets `failed` with the error text; the task never raises. `tokens_total` and `cost_total` are summed from the run's `agent_steps`, also for failed runs.
+Plan Steps 8 and 9 (`services/investigation_service.py`). The endpoint claims the investigation with one conditional update (`pending` → `running`, so a second request gets 409) and schedules `run_investigation` as a FastAPI background task, which: builds an `InvestigationContext` for the incident (with a `GraphQueryService`, or without one if Neo4j is down) → runs the agent with a `StepRecorder` ([agentic-workflows.md](agentic-workflows.md#investigation-agent)) → checks the cited evidence → stores the report and `completed` if it passes the [confidence gate](agentic-workflows.md#investigation-agent), otherwise `needs_review`. Any exception, or a run longer than 15 minutes, sets `failed` with the error text; the task never raises. `tokens_total` and `cost_total` are summed from the run's `agent_steps`, also for failed runs.
 
 At startup, `fail_interrupted_investigations` marks investigations left `running` as `failed` with `interrupted`. This assumes one API process per database: a second one started against the same database would fail the first one's runs. If PostgreSQL is down at startup, the check is skipped and logged.
 
@@ -104,7 +105,7 @@ Plan Step 5 (`services/ingestion_service.py`). The endpoint creates a `repositor
 
 ## Configuration
 
-`core/config.py` `Settings` reads the **repository-root** `.env` (path computed from the file location, so it works from any CWD). Fields: `app_name`, `environment`, `log_level`, `database_url`, `neo4j_uri`, `neo4j_username`, `neo4j_password` (SecretStr), `evidence_repo_path`, `llm_provider` (`sarvam`|`openai`), `llm_model`, `sarvam_api_key`, `openai_api_key`, `llm_input_cost_per_1k`, `llm_output_cost_per_1k` (USD, default 0), and the `summary_*` and `investigation_*` settings [below](#new-settings). Extra variables are ignored. `get_settings()` is `lru_cache`d — tests override behaviour by monkeypatching module-level `get_settings` references.
+`core/config.py` `Settings` reads the **repository-root** `.env` (path computed from the file location, so it works from any CWD). Fields: `app_name`, `environment`, `log_level`, `database_url`, `neo4j_uri`, `neo4j_username`, `neo4j_password` (SecretStr), `evidence_repo_path`, `llm_provider` (`sarvam`|`openai`), `llm_model`, `sarvam_api_key`, `openai_api_key`, `llm_input_cost_per_1k`, `llm_output_cost_per_1k` (USD, default 0), and the `summary_*`, `investigation_*`, `prometheus_*` and `remediation_*` settings [below](#new-settings). Extra variables are ignored. `get_settings()` is `lru_cache`d — tests override behaviour by monkeypatching module-level `get_settings` references.
 
 Settings are read at import time in `main.py` and `db/session.py` (engine is created on import).
 
@@ -136,8 +137,8 @@ Decided 2026-12-11 for [plan.md](../../plan.md). 📋 Not implemented.
 | `LLM_INPUT_COST_PER_1K`, `LLM_OUTPUT_COST_PER_1K` | 1 ✅ | Cost calculation (`core/llm.py` `compute_cost`) |
 | `SUMMARIES_ENABLED` (default `true`), `SUMMARY_CONCURRENCY` (4), `SUMMARY_MAX_SOURCE_CHARS` (4,000) | 6 ✅ | LLM summaries during ingestion ([knowledge-graph.md](knowledge-graph.md#summaries-step-6)) |
 | `INVESTIGATION_TOKEN_BUDGET` (default 60,000), `INVESTIGATION_MAX_OUTPUT_TOKENS` (8,192 per call, including reasoning), `INVESTIGATION_REASONING_EFFORT` (`low`, Sarvam only) | 8 ✅ | Limits of the investigation agent |
-| `PROMETHEUS_URL` | 9 | Lab Prometheus (default `http://localhost:9090`) |
-| `REMEDIATION_MIN_CONFIDENCE` | 9 | Confidence gate (default 0.7) |
+| `PROMETHEUS_URL` (default `http://localhost:9090`, empty = off), `PROMETHEUS_JOB` (`incidentops-lab-api`, the scrape job in the lab's `prometheus.yml`) | 9 ✅ | Metrics for the investigation agent |
+| `REMEDIATION_MIN_CONFIDENCE` (default 0.7) | 9 ✅ | Confidence gate |
 | `WORKSPACE_DIR` | 12 | Where remediation clones live (outside both repositories) |
 | `REMEDIATION_MAX_FILES`, `REMEDIATION_TOKEN_BUDGET` | 12 | Coding agent limits |
 | `GITHUB_TOKEN`, `LAB_REPO` | 13 | Push and open PRs (`owner/name`) |

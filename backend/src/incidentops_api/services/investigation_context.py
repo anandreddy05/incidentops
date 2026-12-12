@@ -1,5 +1,5 @@
-"""What an investigation may read: one incident's telemetry and the target
-repository's code, through the knowledge graph.
+"""What an investigation may read: one incident's telemetry, the target
+service's metrics, and the target repository's code through the knowledge graph.
 
 The agent's tools (:mod:`incidentops_api.tools.investigation_tools`) are thin
 wrappers around :class:`InvestigationContext`. Scope and size limits are
@@ -10,17 +10,24 @@ created, everything is read-only, and every result is capped.
 import json
 import logging
 import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi.concurrency import run_in_threadpool
 from neo4j.exceptions import DriverError, Neo4jError
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from incidentops_api.graph.queries import Direction, GraphQueryService
 from incidentops_api.models import Incident, TelemetryEvent
 from incidentops_api.schemas.investigation import ReportEvidence, StoredEvidence
 from incidentops_api.services.evidence_service import search_source_code
+from incidentops_api.services.metrics_service import (
+    METRICS,
+    WINDOW_MINUTES,
+    MetricsUnavailableError,
+    PrometheusMetrics,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +39,10 @@ MAX_NEIGHBORS = 15
 MAX_GREP_RESULTS = 10
 MAX_TEXT_CHARS = 500
 MAX_SOURCE_CHARS = 12_000
+
+# An event is sent before its request is counted and scraped, so the metrics
+# "during" an incident are read a little after its newest event.
+METRICS_DELAY = timedelta(seconds=30)
 
 # Event attributes the agent sees. Raw ``stack_frames`` are left out: the
 # normalized ones point at code the graph knows.
@@ -81,6 +92,11 @@ def _compact(overview: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _as_utc(value: datetime) -> datetime:
+    """SQLite, used in tests, returns timestamps without a timezone."""
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
 def _frames(event: TelemetryEvent) -> list[dict[str, Any]]:
     """The innermost repository frames of an event, outermost first."""
     frames = (event.attributes or {}).get("normalized_stack_frames") or []
@@ -117,6 +133,8 @@ class InvestigationContext:
         graph: Query service of the target repository, or ``None`` when Neo4j
             is unavailable; the symbol methods then raise
             :class:`GraphUnavailableError`.
+        metrics: Metrics of the target service, or ``None`` when no Prometheus
+            is configured.
     """
 
     def __init__(
@@ -124,10 +142,14 @@ class InvestigationContext:
         session_factory: sessionmaker[Session],
         incident_id: uuid.UUID,
         graph: GraphQueryService | None,
+        metrics: PrometheusMetrics | None = None,
     ) -> None:
         self.session_factory = session_factory
         self.incident_id = incident_id
         self._graph = graph
+        self._metrics = metrics
+        # What the agent was shown, by "<snapshot>.<metric>".
+        self._seen_metrics: dict[str, bool | float] = {}
 
     @property
     def graph(self) -> GraphQueryService:
@@ -203,6 +225,61 @@ class InvestigationContext:
             group["occurrences"] += 1
             group["first_seen"] = seen_at
         return list(groups.values())[:MAX_EVENT_GROUPS]
+
+    # Metrics
+
+    def _incident_period(self) -> tuple[datetime, datetime]:
+        """When the incident was created and when its newest event arrived."""
+        with self.session_factory() as db:
+            incident = db.get(Incident, self.incident_id)
+            if incident is None:
+                raise LookupError("Incident not found")
+            newest = db.scalar(
+                select(func.max(TelemetryEvent.received_at)).where(
+                    TelemetryEvent.incident_id == self.incident_id
+                )
+            )
+            return _as_utc(incident.created_at), _as_utc(newest or incident.created_at)
+
+    async def get_metrics(self) -> dict[str, Any]:
+        """Health metrics of the service before and during the incident, and now.
+
+        Raises:
+            MetricsUnavailableError: Prometheus is not configured, cannot be
+                queried, or has no data on the service.
+        """
+        if self._metrics is None:
+            raise MetricsUnavailableError("No Prometheus is configured")
+        started, newest = await run_in_threadpool(self._incident_period)
+        now = datetime.now(UTC)
+        times = {
+            "before_incident": started,
+            "during_incident": min(newest + METRICS_DELAY, now),
+            "now": now,
+        }
+        snapshots = {
+            name: await self._metrics.snapshot(at) for name, at in times.items()
+        }
+        seen = {
+            f"{name}.{metric}": snapshot[metric]
+            for name, snapshot in snapshots.items()
+            for metric in METRICS
+            if snapshot[metric] is not None
+        }
+        if not seen:
+            raise MetricsUnavailableError(
+                f"Prometheus has no data for job {self._metrics.job!r}. "
+                "This says nothing about the health of the service"
+            )
+        self._seen_metrics.update(seen)
+        return {
+            "job": self._metrics.job,
+            "window_minutes": WINDOW_MINUTES,
+            **{
+                name: {"at": times[name].isoformat(timespec="seconds"), **snapshot}
+                for name, snapshot in snapshots.items()
+            },
+        }
 
     # Code, through the graph
 
@@ -306,6 +383,9 @@ class InvestigationContext:
         for item in evidence:
             if item.kind == "event":
                 fields = {"verified": item.event_id in event_ids}
+            elif item.kind == "metric":
+                value = self._seen_metrics.get(item.metric or "")
+                fields = {"verified": value is not None, "value": value}
             else:
                 try:
                     fields = await self._check_code(item)

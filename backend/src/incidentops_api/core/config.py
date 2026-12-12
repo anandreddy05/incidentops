@@ -7,7 +7,7 @@ Environment variables take precedence over it; unknown keys are ignored.
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parents[3]
@@ -76,6 +76,15 @@ class Settings(BaseSettings):
     # Output cap per LLM call, and Sarvam's reasoning effort, as for summaries.
     investigation_max_output_tokens: int = 8_192
     investigation_reasoning_effort: str = "low"
+
+    # Prometheus that scrapes the target service, and its `job` label there
+    # (plan Step 9). An empty URL turns the metrics tool off.
+    prometheus_url: str = "http://localhost:9090"
+    prometheus_job: str = "incidentops-lab-api"
+
+    # Lowest report confidence with which a code incident may go on to
+    # remediation without a human looking at it first.
+    remediation_min_confidence: float = Field(default=0.7, ge=0, le=1)
 
     model_config = SettingsConfigDict(
         env_file=ENV_FILE,

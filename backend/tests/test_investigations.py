@@ -5,7 +5,14 @@ import importlib
 import uuid
 
 import pytest
-from agent_fakes import CHECKOUT, FakeChatModel, FakeGraph, ai, ai_report
+from agent_fakes import (
+    CHECKOUT,
+    FakeChatModel,
+    FakeGraph,
+    FakeMetrics,
+    ai,
+    ai_report,
+)
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.exc import OperationalError
@@ -22,6 +29,7 @@ from incidentops_api.services import investigation_service
 from incidentops_api.services.investigation_service import (
     claim_investigation,
     fail_interrupted_investigations,
+    passes_remediation_gate,
 )
 
 
@@ -164,6 +172,80 @@ def test_run_stores_the_report_and_its_trace(client, agent, monkeypatch):
     assert result["latency_ms"] >= 0
 
 
+def test_empty_results_reach_the_model_as_text(client, agent):
+    investigation_id, _ = create_investigation(client)
+    symbol = {"symbol_id": "app.orders:checkout", "direction": "callers"}
+    model = agent(
+        # The event has no stack frames and the symbol no callers.
+        ai(calls=[("find_symbols_for_frames", {}), ("get_neighbors", symbol)]),
+        ai("nothing found"),
+        ai_report(),
+    )
+
+    start(client, investigation_id)
+
+    assert [m.content for m in model.prompts[1][-2:]] == ["No results"] * 2
+
+
+def test_infrastructure_report_needs_review(client, agent, monkeypatch):
+    metrics = FakeMetrics(target_up=True, error_rate=1.0)
+    monkeypatch.setattr(investigation_service, "_metrics", lambda: metrics)
+    investigation_id, event_id = create_investigation(client)
+    model = agent(
+        ai(calls=[("query_metrics", {})]),
+        ai("The database is down"),
+        ai_report(
+            category="infrastructure",
+            root_cause="PostgreSQL refuses connections.",
+            confidence=0.95,
+            evidence=[
+                {
+                    "kind": "metric",
+                    "metric": "during_incident.error_rate",
+                    "note": "Every request fails",
+                },
+                {"kind": "event", "event_id": event_id, "note": "HTTP 500"},
+            ],
+            suggested_actions=["Start PostgreSQL."],
+        ),
+    )
+
+    start(client, investigation_id)
+
+    result = get(client, investigation_id)
+    assert result["status"] == "needs_review", result["error"]
+    assert result["category"] == "infrastructure"
+    assert result["report"]["suggested_actions"] == ["Start PostgreSQL."]
+    metric, event = result["report"]["evidence"]
+    assert (metric["verified"], metric["value"]) == (True, 1.0)
+    assert (event["verified"], event["value"]) == (True, None)
+    assert '"error_rate": 1.0' in model.prompts[1][-1].content
+
+
+@pytest.mark.parametrize(
+    ("category", "confidence", "stop_reason", "passes"),
+    [
+        ("code", 0.7, "finished", True),
+        ("code", 0.69, "finished", False),
+        ("code", 0.95, "token_budget", False),
+        ("code", 0.95, "step_limit", False),
+        ("infrastructure", 0.95, "finished", False),
+        ("configuration", 0.95, "finished", False),
+        ("unknown", 0.95, "finished", False),
+        (None, None, None, False),  # rows from before the agent
+    ],
+)
+def test_remediation_gate(category, confidence, stop_reason, passes, monkeypatch):
+    monkeypatch.setattr(get_settings(), "remediation_min_confidence", 0.7)
+
+    assert passes_remediation_gate(category, confidence, stop_reason) is passes
+
+
+def test_metrics_can_be_turned_off(monkeypatch):
+    monkeypatch.setattr(get_settings(), "prometheus_url", "")
+    assert investigation_service._metrics() is None
+
+
 def test_failed_run_records_error_and_usage(client, agent):
     investigation_id, _ = create_investigation(client)
     agent(ai(calls=[("get_incident_events", {})]), ValueError("bad\x00 key"))
@@ -214,7 +296,7 @@ def test_run_works_without_neo4j(client, script_llm):
 
     start(client, investigation_id)
 
-    assert get(client, investigation_id)["status"] == "completed"
+    assert get(client, investigation_id)["status"] == "needs_review"
     assert "knowledge graph is unavailable" in model.prompts[1][-1].content
 
 

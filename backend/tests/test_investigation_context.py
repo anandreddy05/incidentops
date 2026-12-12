@@ -2,9 +2,10 @@
 
 import asyncio
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
-from agent_fakes import CHECKOUT, FakeGraph
+from agent_fakes import CHECKOUT, FakeGraph, FakeMetrics
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -21,6 +22,7 @@ from incidentops_api.services.investigation_context import (
     GraphUnavailableError,
     InvestigationContext,
 )
+from incidentops_api.services.metrics_service import MetricsUnavailableError
 from incidentops_api.tools.investigation_tools import build_investigation_tools
 
 FRAMES = [
@@ -232,6 +234,7 @@ def test_tools_cannot_choose_an_incident(sessions):
     assert set(tools) == {
         "get_incident_events",
         "find_symbols_for_frames",
+        "query_metrics",
         "search_symbols",
         "get_symbol_overview",
         "get_neighbors",
@@ -240,3 +243,78 @@ def test_tools_cannot_choose_an_incident(sessions):
     }
     assert all("incident_id" not in tool.args for tool in tools.values())
     assert tools["get_incident_events"].args == {}
+    assert tools["query_metrics"].args == {}
+
+
+def set_period(sessions, incident_id, created, received):
+    with sessions() as db:
+        db.get(Incident, incident_id).created_at = created
+        for event in db.query(TelemetryEvent).filter_by(incident_id=incident_id):
+            event.received_at = received
+        db.commit()
+
+
+def test_metrics_cover_the_time_of_the_incident(sessions):
+    incident_id, _ = add_incident(sessions, error())
+    created = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
+    newest = datetime(2026, 12, 1, 10, 7, tzinfo=UTC)
+    set_period(sessions, incident_id, created, newest)
+    metrics = FakeMetrics(target_up=True, error_rate=0.5)
+    context = InvestigationContext(sessions, incident_id, None, metrics)
+
+    result = asyncio.run(context.get_metrics())
+
+    before, during, now = metrics.times
+    assert (before, during) == (created, newest + timedelta(seconds=30))
+    assert datetime.now(UTC) - now < timedelta(minutes=1)
+    assert result["during_incident"]["at"] == "2026-12-01T10:07:30+00:00"
+    assert result["during_incident"]["error_rate"] == 0.5
+    assert result["now"]["p95_latency_seconds"] is None
+
+
+def test_metrics_are_never_read_in_the_future(sessions):
+    incident_id, _ = add_incident(sessions, error())
+    just_now = datetime.now(UTC)
+    set_period(sessions, incident_id, just_now, just_now)
+    metrics = FakeMetrics(target_up=True)
+
+    asyncio.run(
+        InvestigationContext(sessions, incident_id, None, metrics).get_metrics()
+    )
+
+    _, during, now = metrics.times
+    assert during == now
+
+
+def test_missing_metrics_are_an_error_not_an_outage(sessions):
+    incident_id, _ = add_incident(sessions, error())
+
+    for metrics, message in (
+        (None, "No Prometheus is configured"),
+        (FakeMetrics(), "no data for job 'shop'"),
+    ):
+        context = InvestigationContext(sessions, incident_id, None, metrics)
+        with pytest.raises(MetricsUnavailableError, match=message):
+            asyncio.run(context.get_metrics())
+
+
+def test_metric_evidence_must_have_been_seen(sessions):
+    incident_id, _ = add_incident(sessions, error())
+    metrics = FakeMetrics(target_up=False, requests=0.0)
+    context = InvestigationContext(sessions, incident_id, None, metrics)
+
+    def check(metric):
+        item = ReportEvidence(kind="metric", metric=metric, note="n")
+        stored = asyncio.run(context.verify_evidence([item]))[0]
+        return stored.verified, stored.value
+
+    # Not queried yet, so the agent cannot know it.
+    assert check("during_incident.target_up") == (False, None)
+
+    asyncio.run(context.get_metrics())
+
+    # Falsy values are values too.
+    assert check("during_incident.target_up") == (True, False)
+    assert check("now.requests") == (True, 0)
+    for invented in ("now.p95_latency_seconds", "now.cpu", "target_up", None):
+        assert check(invented) == (False, None)

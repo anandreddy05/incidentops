@@ -31,15 +31,16 @@ Maps README capabilities ([requirements](requirements.md) IDs) to the code as of
 | INV-1 | Incident create/list/get/update | ✅ | `api.py`, tests in `test_incidents_api.py` |
 | INV-1 | Telemetry event ingestion with 5xx → incident grouping | ✅ | `POST /api/v1/events`; `incidentops-lab` posts 5xx events here |
 | INV-1 | Exception type, message and stack frames on error events | ✅ | Lab sends them for unhandled exceptions; `services/telemetry_service.py` normalizes frames to repo-relative paths and adds the exception type to the fingerprint (plan Step 4) |
-| INV-1 | Traces, metrics, logs | 📋 | Lab runs Prometheus/Jaeger/Grafana; IncidentOps reads none |
+| INV-1 | Metrics | ✅ | `services/metrics_service.py`: up, requests, 5xx, error rate and p95 latency from the lab Prometheus, read by the agent during a run and not stored otherwise (plan Step 9) |
+| INV-1 | Traces, logs | 📋 | Lab runs Jaeger/Grafana; IncidentOps reads neither |
 | INV-2 | Runtime-to-code correlation | ✅ | Stack frame → graph symbol → callers/callees (`find_symbols_for_frames`, `get_neighbors`; plan Step 8). Events without frames depend on symbol search |
 | INV-3 | Code context retrieval | ✅ | `services/investigation_context.py`: overviews first, source per symbol, grep as fallback (plan Step 8) |
 | INV-4 | Root-cause hypotheses | ⚠️ | One root cause per report, with confidence and evidence whose references the backend checks. Alternative hypotheses are not stored. Correct on both planted bugs tried (2026-12-12); evals in Step 10 |
-| INV-5 | LangGraph agent with tools | ✅ | `agents/investigation_agent.py`, 7 read-only tools, run in the background by `services/investigation_service.py` (plan Step 8). Replaced the rule-based run |
+| INV-5 | LangGraph agent with tools | ✅ | `agents/investigation_agent.py`, 8 read-only tools, run in the background by `services/investigation_service.py` (plan Step 8). Replaced the rule-based run |
 | INV-6 | Evaluate / refine hypotheses | 📋 | |
 | INV-7 | Structured reports / remediation recommendations | ✅ | `InvestigationReport`: category, root cause, confidence, evidence, suggested actions |
-| INV-8 | Code / infrastructure / configuration classification | ⚠️ | In the report; only `code` incidents checked live. Metrics follow in plan Step 9 |
-| INV-9 | Confidence gate before remediation | 📋 | plan Step 9 |
+| INV-8 | Code / infrastructure / configuration classification | ⚠️ | In the report, from exception type and metrics (plan Step 9). Right in one live run per category (2026-12-12); accuracy is measured in Step 10 |
+| INV-9 | Confidence gate before remediation | ✅ | `investigation_service.passes_remediation_gate`: other reports end as `needs_review` (plan Step 9) |
 | INV-10 | Token budget per investigation | ✅ | `INVESTIGATION_TOKEN_BUDGET`, enforced in the agent graph |
 
 ## Code remediation

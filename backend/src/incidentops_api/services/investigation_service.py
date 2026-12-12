@@ -1,8 +1,9 @@
-"""Investigation runs: ``pending → running → completed | failed``.
+"""Investigation runs: ``pending → running → completed | needs_review | failed``.
 
 ``POST /api/v1/investigations/{id}/run`` claims the investigation and starts
 :func:`run_investigation` in the background, which runs the agent and stores
-its report.
+its report. Only reports that pass :func:`passes_remediation_gate` end as
+``completed``.
 """
 
 import asyncio
@@ -24,9 +25,14 @@ from incidentops_api.core.config import get_settings
 from incidentops_api.core.neo4j import neo4j_connection
 from incidentops_api.graph.queries import GraphQueryService
 from incidentops_api.models import Investigation
-from incidentops_api.schemas.investigation import StoredReport
+from incidentops_api.schemas.investigation import (
+    ReportCategory,
+    StopReason,
+    StoredReport,
+)
 from incidentops_api.services.ingestion_service import repository_name
 from incidentops_api.services.investigation_context import InvestigationContext
+from incidentops_api.services.metrics_service import PrometheusMetrics
 from incidentops_api.services.step_recorder import (
     RUN_INVESTIGATION,
     StepRecorder,
@@ -39,6 +45,25 @@ logger = logging.getLogger(__name__)
 MAX_ERROR_LENGTH = 2_000
 RUN_TIMEOUT_SECONDS = 900
 INTERRUPTED = "interrupted"
+
+
+def passes_remediation_gate(
+    category: ReportCategory | None,
+    confidence: float | None,
+    stop_reason: StopReason | None,
+) -> bool:
+    """Whether a report may go on to remediation without a human decision.
+
+    Only a defect in the code, with a confidence of at least
+    ``REMEDIATION_MIN_CONFIDENCE``. A run cut off by a limit never passes,
+    because its confidence rests on an unfinished search.
+    """
+    return (
+        category == "code"
+        and confidence is not None
+        and confidence >= get_settings().remediation_min_confidence
+        and stop_reason == "finished"
+    )
 
 
 def claim_investigation(db: Session, investigation_id: uuid.UUID) -> Investigation:
@@ -120,14 +145,24 @@ async def _graph_queries() -> GraphQueryService | None:
     return GraphQueryService(neo4j_connection.driver, repository_name(repository_path))
 
 
+def _metrics() -> PrometheusMetrics | None:
+    """Metrics of the target service, or ``None`` without ``PROMETHEUS_URL``."""
+    settings = get_settings()
+    if not settings.prometheus_url:
+        return None
+    return PrometheusMetrics(settings.prometheus_url, settings.prometheus_job)
+
+
 async def _investigate(
     investigation_id: uuid.UUID, session_factory: sessionmaker[Session]
 ) -> dict[str, Any]:
-    """Run the agent and return the columns that hold its report."""
+    """Run the agent and return the columns that hold its report and status."""
     incident_id = await run_in_threadpool(
         _incident_of, session_factory, investigation_id
     )
-    context = InvestigationContext(session_factory, incident_id, await _graph_queries())
+    context = InvestigationContext(
+        session_factory, incident_id, await _graph_queries(), _metrics()
+    )
     agent = build_investigation_graph(build_investigation_tools(context))
     recorder = StepRecorder(session_factory, RUN_INVESTIGATION, investigation_id)
 
@@ -142,7 +177,11 @@ async def _investigate(
         suggested_actions=report.suggested_actions,
         stop_reason=state["stop_reason"],
     )
+    passes = passes_remediation_gate(
+        report.category, report.confidence, stored.stop_reason
+    )
     return {
+        "status": "completed" if passes else "needs_review",
         "category": report.category,
         "root_cause": report.root_cause.strip(),
         "confidence": report.confidence,
@@ -165,7 +204,6 @@ async def run_investigation(
     try:
         async with asyncio.timeout(RUN_TIMEOUT_SECONDS):
             values = await _investigate(investigation_id, session_factory)
-        values["status"] = "completed"
     except Exception as exc:
         logger.exception("Investigation %s failed", investigation_id)
         # PostgreSQL text cannot store NUL characters.

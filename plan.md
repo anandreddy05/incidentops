@@ -177,16 +177,18 @@ Milestone A alone is a complete resume project. Do not start B until A is demoab
 
 **Verified 2026-12-12:** `test_investigation_agent.py` (10), `test_investigation_context.py` (10) and `test_investigations.py` (10) with a fake LLM and graph; full suite 236 passed, 2 skipped (232 passed, 6 skipped with Neo4j and Postgres unreachable); ruff clean; migration `68c2c1ba4cb5` applied, `alembic check` no drift. Live on `sarvam-105b`, with two bugs planted in a temporary clone of the lab and triggered through its API: (1) `checkout` reads `product.unit_price`, which does not exist → named `order_service.py` `checkout` line 83, confidence 0.95, 30,146 tokens, 5.2 s; (2) `get_or_create_cart` lacks its final `return cart`, so its caller `get_cart_response` crashes → named `get_or_create_cart`, not the crashing function, confidence 0.95, 21,197 tokens, 5.5 s. All cited evidence verified, all steps visible through the API. With a budget of 3,000 tokens the agent was cut off and still reported (`stop_reason` `token_budget`), but blamed the crashing function with confidence 0.7, which would just pass Step 9's default gate. An API killed during a run marked it `failed: interrupted` at the next start. The clone, its graph and the temporary database were deleted; the lab checkout was not touched. Decided: the rule-based run is removed (no LLM configured → 503, the investigation stays `pending`); tools are bound to one incident and take no incident ID; cited evidence is checked against the graph and the events and marked `verified`; the final report call comes on top of the budget.
 
-### Step 9: Not-code branch ⬜
+### Step 9: Not-code branch ✅
 
 **Goal:** sensible answers when the cause is not in the code.
 
-- [ ] `query_metrics` tool over the lab Prometheus (`PROMETHEUS_URL`, default `http://localhost:9090`): error rate, p95 latency, target `up`.
-- [ ] The prompt uses exception type and metrics to tell code from infrastructure/configuration (for example `ConnectionRefusedError`, timeouts, target down).
-- [ ] Report for non-code incidents: likely cause, evidence, suggested actions.
-- [ ] Confidence gate: only `category == code` and `confidence ≥ REMEDIATION_MIN_CONFIDENCE` (default 0.7) can continue to remediation. Otherwise the status is `needs_review`.
+- [x] `query_metrics` tool over the lab Prometheus (`PROMETHEUS_URL`, default `http://localhost:9090`): error rate, p95 latency, target `up`.
+- [x] The prompt uses exception type and metrics to tell code from infrastructure/configuration (for example `ConnectionRefusedError`, timeouts, target down).
+- [x] Report for non-code incidents: likely cause, evidence, suggested actions.
+- [x] Confidence gate: only `category == code` and `confidence ≥ REMEDIATION_MIN_CONFIDENCE` (default 0.7) can continue to remediation. Otherwise the status is `needs_review`.
 
 **Done when:** stopping the lab database produces an `infrastructure` report that does not go to remediation.
+
+**Verified 2026-12-12:** `test_metrics_service.py` (8, fake HTTP transport), plus new tests for metric evidence, incident times and the gate; full suite 259 passed, 2 skipped with Neo4j running; ruff clean; no migration needed. Live on `sarvam-105b` with the lab's real Prometheus, on a temporary lab clone with its own throwaway PostgreSQL: (1) database stopped → `infrastructure`, confidence 0.9, `needs_review`, 11,710 tokens, 8 s; the report cites `target_up` true and the connection timeout; (2) wrong database password → `configuration`, 0.95, `needs_review`, 12,413 tokens; (3) a misspelled column in `list_products` → `code`, 0.9, right file, function and line, `completed`, 68,514 tokens, 48 s. One run each. The evidence check flagged a mistyped event ID in (1) and a metric cited without its snapshot in (2). With the database stopped on Windows, the lab needs about 130 s per request to fail (psycopg's default connection timeout), so the incident appears late. Found and fixed on the way: a tool that returned an empty list ended the run, because Sarvam rejects the resulting message; such tools now answer "No results". The containers and the clone were deleted; the lab checkout and its database were not touched. Decided: everything that does not pass the gate is `needs_review`, including infrastructure and configuration reports, so `completed` means "may go on to remediation"; a run cut off by its budget or step limit never passes, whatever its confidence; the metrics are read before and during the incident and now, with fixed PromQL.
 
 ### Step 10: Evals v1 ⬜
 

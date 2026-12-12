@@ -10,6 +10,7 @@ InvestigationStatus = Literal[
     "pending",
     "running",
     "completed",
+    "needs_review",
     "failed",
 ]
 
@@ -25,7 +26,7 @@ class ReportEvidence(BaseModel):
     The field descriptions are part of the schema the LLM sees.
     """
 
-    kind: Literal["code", "event"]
+    kind: Literal["code", "event", "metric"]
     note: str = Field(description="What this shows, in one sentence")
     symbol_id: str | None = Field(
         default=None,
@@ -41,6 +42,13 @@ class ReportEvidence(BaseModel):
         default=None,
         description="For event: the event_id exactly as returned by a tool",
     )
+    metric: str | None = Field(
+        default=None,
+        description=(
+            "For metric: snapshot and name as returned by query_metrics, for "
+            "example during_incident.error_rate"
+        ),
+    )
 
 
 class InvestigationReport(BaseModel):
@@ -52,7 +60,8 @@ class InvestigationReport(BaseModel):
     root_cause: str = Field(
         min_length=1,
         description=(
-            "One or two sentences. For category code, name the faulty file and function"
+            "One or two sentences. For category code, name the faulty file and "
+            "function; otherwise name the component or setting that failed and how"
         ),
     )
     confidence: float = Field(
@@ -66,18 +75,26 @@ class InvestigationReport(BaseModel):
             "function that has to change"
         )
     )
-    suggested_actions: list[str] = Field(description="Short, actionable next steps")
+    suggested_actions: list[str] = Field(
+        description=(
+            "Short, actionable next steps. Unless the category is code: what an "
+            "operator should check or restore first, not code changes"
+        )
+    )
 
 
 class StoredEvidence(ReportEvidence):
     """Evidence after the backend checked its reference.
 
     ``verified`` means the cited symbol is in the knowledge graph at that file
-    and line, or the cited event belongs to the incident. It says nothing
-    about whether ``note``, which is the LLM's claim, is right.
+    and line, the cited event belongs to the incident, or the cited metric was
+    returned to the agent. It says nothing about whether ``note``, which is the
+    LLM's claim, is right. ``value`` is the cited metric's value as Prometheus
+    reported it.
     """
 
     verified: bool
+    value: bool | float | None = None
 
 
 class StoredReport(BaseModel):
@@ -102,7 +119,8 @@ class InvestigationResponse(BaseModel):
     """An investigation and its result.
 
     The report fields (``category`` to ``report``) are set once the run is
-    ``completed``, ``error`` once it ``failed``. Token and cost totals cover
+    ``completed`` (may go on to remediation) or ``needs_review`` (a human
+    decides), ``error`` once it ``failed``. Token and cost totals cover
     the LLM calls recorded in the run's steps. ``summary`` and ``findings``
     are only filled on runs older than the agent.
     """

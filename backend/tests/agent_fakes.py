@@ -6,6 +6,8 @@ from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage
 from pydantic import Field
 
+from incidentops_api.services.metrics_service import METRICS
+
 
 class FakeChatModel(GenericFakeChatModel):
     """Replays messages; accepts tools; raises the exceptions it is given.
@@ -102,6 +104,23 @@ class FakeGraph:
             "end_line": symbol["end_line"],
             "source": self.source,
         }
+
+
+class FakeMetrics:
+    """``PrometheusMetrics`` with the same snapshot at any time.
+
+    ``times`` holds the requested times.
+    """
+
+    job = "shop"
+
+    def __init__(self, **values):
+        self.values = {name: None for name in METRICS} | values
+        self.times = []
+
+    async def snapshot(self, at):
+        self.times.append(at)
+        return dict(self.values)
 
 
 CHECKOUT = {

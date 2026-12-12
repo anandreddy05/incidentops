@@ -27,9 +27,10 @@ uv run ruff format --check src tests   # formatting check
 | `test_analyzer.py` | 27 | no | `RepositoryAnalyzer`: source roots, and end-to-end call resolution on `tests/fixtures/sample_repo` (relative paths, canonical IDs, cross-file calls, unresolved reasons/candidates) |
 | `test_evidence_service.py` | 4 | no | grep search (monkeypatched settings) |
 | `test_incidents_api.py` | 7 | no | incidents and events API |
-| `test_investigations.py` | 10 | no | investigation API: background run, stored report and trace, failures, timeout, startup cleanup (fake LLM and graph) |
+| `test_metrics_service.py` | 8 | no | Prometheus client with a fake HTTP transport: values, missing data, failures |
+| `test_investigations.py` | 21 | no | investigation API: background run, stored report and trace, failures, timeout, startup cleanup, confidence gate (fake LLM, graph and metrics) |
 | `test_investigation_agent.py` | 10 | no | agent graph with a scripted model: loop, token budget, step limit, tool errors, invalid reports, LLM retries |
-| `test_investigation_context.py` | 10 | no | what the tools can read: incident scope, size caps, evidence checks |
+| `test_investigation_context.py` | 14 | no | what the tools can read: incident scope, size caps, metrics at the time of the incident, evidence checks |
 | `test_health.py` | 4 | no | `/health` healthy / degraded / unhealthy, startup without Neo4j |
 | `test_step_recorder.py` | 13 | no | `StepRecorder` on runs of a minimal agent graph with a fake chat model: rows, errors, parallel tools, resumed runs; `GET /investigations/{id}/steps` |
 | `test_llm.py` | 5 | 2 `live` tests call the LLM provider | Live: tool call round trip, structured output, `usage_metadata`. Offline: `compute_cost`, unknown provider |
@@ -47,7 +48,7 @@ API tests build an in-memory **SQLite** engine (`StaticPool`), run `Base.metadat
 
 ## Known test gaps
 
-- The investigation agent is tested with a fake model. The quality of its answers was checked by hand on two planted bugs ([plan.md](../../plan.md) Step 8); evals come in Step 10.
+- The investigation agent is tested with a fake model. The quality of its answers was checked by hand on three planted bugs and two non-code failures ([plan.md](../../plan.md) Steps 8 and 9); evals come in Step 10.
 
 Conventions: the suite never needs Docker (done in Step 0). Live LLM tests are marked `live` and skipped unless `--live` is given (Step 1). Planned: Neo4j integration tests are marked `neo4j` and skipped when Neo4j is unreachable (Step 5); agent tests use a fake chat model.
 
