@@ -46,7 +46,7 @@ All under `/api/v1` except health. Defined in `api.py` and `main.py`.
 | GET | `/incidents/{incident_id}/events` | Events linked to an incident |
 | POST | `/incidents/{incident_id}/investigations` | Create a `pending` investigation |
 | GET | `/incidents/{incident_id}/investigations` | List investigations |
-| GET | `/investigations/{investigation_id}` | Status, report (category, root cause, confidence, evidence, suggested actions), error, tokens, cost, latency. 404 if unknown |
+| GET | `/investigations/{investigation_id}` | Status, report (category, root cause, function to change, confidence, evidence, suggested actions), error, tokens, cost, latency. 404 if unknown |
 | POST | `/investigations/{investigation_id}/run` | 202: start the investigation agent in the background. 404 if unknown, 409 if not `pending`, 503 if no LLM is configured (the investigation stays `pending`) |
 | GET | `/investigations/{investigation_id}/steps` | Trace: LLM and tool calls in start order, with tokens, cost, latency and error. 404 if unknown |
 | POST | `/repositories/ingest` | 202: analyze the target repository (`EVIDENCE_REPO_PATH`, never a request parameter) and replace its Neo4j subgraph in the background. 503 if the path is not configured or Neo4j is unavailable |

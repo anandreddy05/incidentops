@@ -12,16 +12,16 @@ IncidentOps is an early-stage backend. Measured against the README vision it is 
 
 ## Eval results
 
-2026-12-12, `sarvam-105b`, 9 scenarios × 3 runs per agent. Details, reasons and limits: [testing.md](engineering/testing.md#results).
+2026-12-12, `sarvam-105b`, 9 scenarios × 3 runs per agent. Details, reasons, limits and history: [testing.md](engineering/testing.md#results).
 
 | | Graph-guided | Naive (grep + whole files) |
 |---|---|---|
 | Category accuracy | 26/27 | 27/27 |
-| Root cause: file / function | 15/18 / 13/18 | 15/18 / 13/18 |
-| Mean tokens | 23,716 | 17,526 |
-| Latency p50 / p95 | 6.4 s / 17.8 s | 6.4 s / 15.1 s |
+| Root cause: file / function | 16/18 / 16/18 | 15/18 / 14/18 |
+| Mean tokens | 26,049 | 20,592 |
+| Latency p50 / p95 | 6.3 s / 14.2 s | 6.0 s / 19.2 s |
 
-**The graph-guided agent does not beat the baseline on the lab**, a very small repository: same accuracy, 35% more tokens. All 10 wrong answers passed the confidence gate.
+**The graph-guided agent does not clearly beat the baseline on the lab**, a very small repository: two more right answers of 18, which is within the noise, for 26% more tokens. All 6 wrong answers passed the confidence gate. The report field `function_to_change`, added after the first evals, raised the right functions from 13 to 16 (graph) and 13 to 14 (naive).
 
 ## Working (verified)
 
@@ -30,7 +30,7 @@ IncidentOps is an early-stage backend. Measured against the README vision it is 
 | Incident CRUD (no delete), event ingestion with 5xx grouping | 7 API tests passed on 2026-12-10 (SQLite + live Neo4j). Live DB held 5 incidents and 8 events posted by the lab |
 | Investigation agent (Step 8): background run with token budget, 7 read-only graph-backed tools, structured report with checked evidence, failure and restart handling, `GET /api/v1/investigations/{id}` | 30 tests with a fake LLM (2026-12-12). Live on Sarvam: right file and function on both bugs planted in a lab clone, 21,000 and 30,000 tokens, about 5 s each; budget cutoff and recovery from a killed API checked ([plan.md](../plan.md) Step 8) |
 | Not-code branch (Step 9): `query_metrics` over the lab Prometheus, metric evidence with stored values, confidence gate (`completed` or `needs_review`) | 23 new tests (2026-12-12). Live on Sarvam with a temporary lab, one run each: stopped database → `infrastructure`, wrong password → `configuration`, both `needs_review`; planted bug → `code`, `completed` ([plan.md](../plan.md) Step 9) |
-| Evals (Step 10): 9 scenarios with recorded telemetry, `python -m evals.run`, naive baseline, scorecard, results in `backend/evals/results/` | `test_evals.py` (22, two against the live Neo4j) and 54 live investigations, none failed (2026-12-12, [plan.md](../plan.md) Step 10) |
+| Evals (Step 10): 9 scenarios with recorded telemetry, `python -m evals.run`, naive baseline, scorecard, results in `backend/evals/results/` | `test_evals.py` (18, two against the live Neo4j) and, at the current report format, 54 live investigations, none failed (2026-12-12, [plan.md](../plan.md) Step 10) |
 | PostgreSQL schema and migrations | `alembic current` at head `8673899e0321`, and `alembic check` found no drift (2026-12-10) |
 | Neo4j connectivity | Driver connected. Optional at startup: `uvicorn` with Neo4j unreachable started and `/health` returned `degraded` (2026-12-11) |
 | Knowledge graph in Neo4j: ingestion endpoint (background, status in `repository_ingestions`), idempotent re-ingest, constraints, full-text index, `GraphQueryService` (symbol at file+line, search, overview, callers/callees depth ≤ 2, imports, source) | `test_graph_builder.py`, `test_ingestion_api.py`, and `test_graph_neo4j.py` against the live Neo4j (2026-12-11). Live: the lab ingested twice via the API with identical counts (56 files, 167 symbols, 80 `CALLS`, 86 `IMPORTS`); callers checked against grep; lab `git status` unchanged ([plan.md](../plan.md) Step 5) |
@@ -45,7 +45,7 @@ IncidentOps is an early-stage backend. Measured against the README vision it is 
 ## Partially complete
 
 - **Repository analysis:** runs end to end with cross-file resolution and is persisted to Neo4j by ingestion. Extracts docstrings, signatures, decorators, routes and source hashes; adds summaries. New summaries are saved only when the run's summary phase ends, so an interrupted run regenerates them. An ingestion interrupted by a restart stays `running` (no startup cleanup yet). Route paths lack `include_router` prefixes (`/api/v1`). Calls on instances (`obj.method()`) are not resolved (no type inference).
-- **Investigation quality:** see [Eval results](#eval-results). The confidence is not calibrated: every wrong root cause in the evals had 0.95 or more and passed the gate. The first code evidence is often the crash site instead of the defect. The model sometimes mistypes the event ID or metric it cites (marked `verified: false`). A simple code bug took 68,514 tokens in one run, slightly over the budget of 60,000 because the report call comes on top.
+- **Investigation quality:** see [Eval results](#eval-results). The confidence is not calibrated: every wrong root cause in the evals had 0.95 or more and passed the gate. The function to fix is in `function_to_change`; the first code evidence is often the crash site instead. The model sometimes mistypes the event ID or metric it cites (marked `verified: false`). A simple code bug took 68,514 tokens in one run, slightly over the budget of 60,000 because the report call comes on top.
 - **Incident grouping:** different database failures on one route share the exception type `sqlalchemy.exc.OperationalError`, so a stopped database and a wrong password join the same open incident.
 - **Telemetry:** HTTP 5xx events, with exception type, message and stack frames for unhandled exceptions. 5xx responses returned without an exception (for example `HTTPException(500)`) carry no frames. No traces or logs; metrics are read from Prometheus during an investigation only.
 
@@ -82,8 +82,8 @@ Nothing at the moment.
 
 | Check | Date | Result |
 |---|---|---|
-| `uv run pytest` (full, Neo4j and Postgres unreachable) | 2026-12-12 | **275 passed, 8 skipped** (2 `live`, 6 `neo4j`) in ~22 s |
-| `uv run pytest` (full, Neo4j running) | 2026-12-12 | **281 passed, 2 skipped** (`live`) |
+| `uv run pytest` (full, Neo4j and Postgres unreachable) | 2026-12-12 | **273 passed, 9 skipped** (2 `live`, 7 `neo4j`) in ~30 s |
+| `uv run pytest` (full, Neo4j running) | 2026-12-12 | **280 passed, 2 skipped** (`live`) |
 | `uv run ruff check src tests evals` | 2026-12-12 | **Clean** |
 | `uv run ruff format --check src tests evals` | 2026-12-12 | **Clean** |
 | `alembic check` | 2026-12-12 | No drift, at head `68c2c1ba4cb5` |

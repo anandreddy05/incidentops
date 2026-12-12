@@ -20,7 +20,7 @@ Error in incidentops-lab
 Across everything: trace of every LLM/tool call, tokens, cost, latency, evals
 ```
 
-**Why the graph:** the stack trace names the failing function. The Neo4j graph gives its callers, callees and imports, so the agent reads a handful of functions instead of the whole repository. Reading is tiered (signature + docstring → summary → full source), which keeps token cost and latency down. The evals test this against a naive baseline. Step 10 result: on a repository as small as the lab the graph does **not** pay off yet (same root-cause accuracy, about a third more tokens).
+**Why the graph:** the stack trace names the failing function. The Neo4j graph gives its callers, callees and imports, so the agent reads a handful of functions instead of the whole repository. Reading is tiered (signature + docstring → summary → full source), which keeps token cost and latency down. The evals test this against a naive baseline. Step 10 result: on a repository as small as the lab the graph does **not** clearly pay off (similar root-cause accuracy, about a quarter more tokens).
 
 ## Out of scope for the MVP
 
@@ -204,7 +204,9 @@ Milestone A alone is a complete resume project. Do not start B until A is demoab
 
 **Verified 2026-12-12:** `test_evals.py` (22, two of them full runs with a fake LLM and the real Neo4j); full suite 281 passed, 2 skipped (275 passed, 8 skipped with Neo4j and Postgres unreachable); ruff clean; no migration. Live on `sarvam-105b`, 9 scenarios × 3 runs per agent, commit `ae93c33`: root-cause function 13/18 for **both** agents, file 15/18 for both, category 26/27 (graph) and 27/27 (naive), mean tokens 23,716 (graph) and 17,526 (naive), latency p50 6.4 s for both. The graph-guided agent is not better than the baseline on the lab; full comparison and reasons in [testing.md](docs/engineering/testing.md#results). The prompt and the scoring were not changed after seeing the results. Lab checkout unchanged; clones and their subgraphs deleted. Decided: the baseline keeps the incident events and metrics tools, so only code access differs; the blamed function is the first `code` evidence, as the report schema defines it; evals use their own SQLite file, never the operational database; telemetry was recorded from real failures of patched lab clones, metrics are handwritten; token prices stay unset because Sarvam's published prices disagree.
 
-**For later steps:** (1) all 10 wrong reports passed the confidence gate with confidence 0.95 or more, so the gate does not catch them; (2) in all 10 the faulty function is named in the report, but not as the first evidence. Step 12 should hand the coding agent the whole report, not only that item, or the report should get an explicit field for the function to change.
+**For later steps:** (1) all 10 wrong reports passed the confidence gate with confidence 0.95 or more, so the gate does not catch them; (2) in all 10 the faulty function is named in the report, but not as the first evidence. Fixed the same day, see below.
+
+**Follow-up 2026-12-12: `function_to_change`.** Code reports now name the file and function to fix, checked against the graph; Step 12 should start from it. Right function: graph 13 → 16 of 18, naive 13 → 14 of 18 (commit `440b81b`, 27 runs per agent, none failed, 26,049 / 20,592 mean tokens). The first version, an optional nested field, made 20 of 54 runs fail because Sarvam leaves such fields out; the evals caught it, the tests with a fake LLM could not. Full suite 280 passed, 2 skipped. All versions and numbers: [testing.md](docs/engineering/testing.md#history-the-function-to-change). The gate still does not catch wrong functions.
 
 ### Step 11: Frontend v1 ⬜
 

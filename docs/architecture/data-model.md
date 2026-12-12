@@ -103,7 +103,7 @@ erDiagram
 | `incidents.severity` | Free string; ingestion uses `high` |
 | `investigations.status` | `pending`, `running`, `completed` (passed the confidence gate, since Step 9), `needs_review` (a report that did not), `failed` (response schema `Literal`) |
 | `investigations.category` | `code`, `infrastructure`, `configuration`, `unknown` |
-| `investigations.report` | `evidence[]` (`kind` `code`/`event`/`metric`, `note`, `symbol_id`, `file`, `line`, `event_id`, `metric`, `verified`, `value`), `suggested_actions[]`, `stop_reason` (`finished`, `token_budget`, `step_limit`) |
+| `investigations.report` | `function_to_change` (`file`, `function`, `symbol_id`, `verified`; only for category `code`, missing before 2026-12-12), `evidence[]` (`kind` `code`/`event`/`metric`, `note`, `symbol_id`, `file`, `line`, `event_id`, `metric`, `verified`, `value`), `suggested_actions[]`, `stop_reason` (`finished`, `token_budget`, `step_limit`) |
 | `investigations.error` | `<exception type>: <message>`, or `interrupted` after a restart |
 | `investigations.findings[]` | Only on rows from before the agent (Step 8). Objects with `type` (`missing_telemetry`, `event_summary`, `http_5xx`, `source_code_evidence`), `description`, `evidence_event_ids`, optional `evidence` |
 | `repository_ingestions.status` | `pending`, `running`, `completed`, `failed` |

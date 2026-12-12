@@ -90,7 +90,7 @@ flowchart LR
 
 An unknown symbol ID is an error, not an empty result. A list tool without results answers "No results": LangGraph passes an empty list through as message content, which Sarvam rejects. Without Neo4j the run continues: the graph tools return an error that points to `grep_repository`.
 
-**Tiered reading.** The prompt and tool design push the agent to start from the stack frames, read overviews (tier 1–2) of the frames and their neighbors, and call `read_symbol_source` only for the few symbols it suspects. Neighbor tools never return source. It is meant to be the main lever on token cost and latency. The [evals](../engineering/testing.md#results) do not confirm that on the lab: a naive grep + whole-file baseline is as accurate and uses fewer tokens, because the lab's files are very small.
+**Tiered reading.** The prompt and tool design push the agent to start from the stack frames, read overviews (tier 1–2) of the frames and their neighbors, and call `read_symbol_source` only for the few symbols it suspects. Neighbor tools never return source. It is meant to be the main lever on token cost and latency. The [evals](../engineering/testing.md#results) do not confirm that on the lab: a naive grep + whole-file baseline is about as accurate and uses fewer tokens, because the lab's files are very small.
 
 **Limits.** Enforced in the graph, from its own state:
 
@@ -103,9 +103,12 @@ An unknown symbol ID is an error, not an empty result. A list tool without resul
 |---|---|
 | `category` | `code` · `infrastructure` · `configuration` · `unknown` |
 | `root_cause` | One or two sentences |
+| `file_to_change`, `function_to_change` | For `code`: where the defect has to be fixed, which is often not where the exception was raised. Empty for other categories |
 | `confidence` | 0–1, the model's own estimate; not calibrated: wrong root causes in the evals had 0.95 or more |
-| `evidence[]` | `kind` (`code`/`event`/`metric`), `symbol_id`, `event_id` or `metric` (such as `during_incident.error_rate`), `file`, `line`, `note`. For `code`, the first item is the function to change |
+| `evidence[]` | `kind` (`code`/`event`/`metric`), `symbol_id`, `event_id` or `metric` (such as `during_incident.error_rate`), `file`, `line`, `note`. |
 | `suggested_actions[]` | Short actionable steps |
+
+**Function to change.** ✅ 2026-12-12. This is what the coding agent (Step 12) should start from, not the evidence. The backend looks the name up in that file in the graph (`GraphQueryService.find_symbol_named`; a plain name, `Class.method` or a whole symbol ID) and stores `report.function_to_change` as `{file, function, symbol_id, verified}`. It is `null` for other categories and in older reports. An unknown name is kept with `verified: false`, and a blank field never rejects a report. The two fields the LLM fills are flat and required, because Sarvam skips optional nested ones ([evals](../engineering/testing.md#history-the-function-to-change)). The confidence gate does not look at them.
 
 **Evidence check.** The backend looks up every cited symbol (in the graph, at that file and line) and event (of this incident), and checks that a cited metric was returned to the agent in this run, and stores the result as `verified`. For metrics it also stores the `value` Prometheus reported. This catches invented and mistyped references. It does not confirm the `note`, which stays the LLM's claim. The stored report also has `stop_reason`: `finished`, `token_budget` or `step_limit`.
 

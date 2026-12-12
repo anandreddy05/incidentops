@@ -30,9 +30,9 @@ uv run python -m evals.run             # evals; live LLM, costs money (see below
 | `test_incidents_api.py` | 7 | no | incidents and events API |
 | `test_metrics_service.py` | 8 | no | Prometheus client with a fake HTTP transport: values, missing data, failures |
 | `test_investigations.py` | 21 | no | investigation API: background run, stored report and trace, failures, timeout, startup cleanup, confidence gate (fake LLM, graph and metrics) |
-| `test_investigation_agent.py` | 10 | no | agent graph with a scripted model: loop, token budget, step limit, tool errors, invalid reports, LLM retries |
-| `test_investigation_context.py` | 14 | no | what the tools can read: incident scope, size caps, metrics at the time of the incident, evidence checks |
-| `test_evals.py` | 22 | 2 `neo4j` tests | eval harness: scenarios, patched clone, scoring, naive tools, a full run with a fake LLM |
+| `test_investigation_agent.py` | 11 | no | agent graph with a scripted model: loop, token budget, step limit, tool errors, invalid reports, LLM retries |
+| `test_investigation_context.py` | 15 | no | what the tools can read: incident scope, size caps, metrics at the time of the incident, evidence checks |
+| `test_evals.py` | 18 | 2 `neo4j` tests | eval harness: scenarios, patched clone, scoring, naive tools, a full run with a fake LLM |
 | `test_health.py` | 4 | no | `/health` healthy / degraded / unhealthy, startup without Neo4j |
 | `test_step_recorder.py` | 13 | no | `StepRecorder` on runs of a minimal agent graph with a fake chat model: rows, errors, parallel tools, resumed runs; `GET /investigations/{id}/steps` |
 | `test_llm.py` | 5 | 2 `live` tests call the LLM provider | Live: tool call round trip, structured output, `usage_metadata`. Offline: `compute_cost`, unknown provider |
@@ -110,7 +110,7 @@ In the last three code bugs the crash is not where the defect is.
 
 **Naive baseline.** The same agent graph, report, budget, incident events and metrics, but the only access to code is `grep_repository` and `read_file` (whole files). Its prompt differs in the "How to investigate" part only, because that part names the tools.
 
-**Scoring.** The blamed function is the first `code` evidence of the report, which the report schema defines as the function that has to change. A code bug reported under another category is wrong in file and function too. Failed runs count as wrong. This is strict: a report that explains the bug correctly but cites the crash site first is wrong.
+**Scoring.** The blamed function is the report's `function_to_change`. A code bug reported under another category is wrong in file and function too. Failed runs count as wrong. Up to commit `ae93c33` the report had no such field, and the first `code` evidence was scored instead.
 
 ### Scorecard
 
@@ -127,27 +127,43 @@ Headline numbers go into [project-status.md](../project-status.md) and, at the e
 
 ### Results
 
-2026-12-12, `sarvam-105b`, 9 scenarios × 3 runs per agent, files [`20261212T073014Z-graph.json`](../../backend/evals/results/20261212T073014Z-graph.json) and [`20261212T073434Z-naive.json`](../../backend/evals/results/20261212T073434Z-naive.json):
+2026-12-12, `sarvam-105b`, 9 scenarios × 3 runs per agent, commit `440b81b`, files [`20261212T090946Z-graph.json`](../../backend/evals/results/20261212T090946Z-graph.json) and [`20261212T091351Z-naive.json`](../../backend/evals/results/20261212T091351Z-naive.json):
 
 | | Graph-guided | Naive |
 |---|---|---|
 | Category accuracy | 26/27 (96%) | 27/27 (100%) |
-| Root cause: correct file | 15/18 (83%) | 15/18 (83%) |
-| Root cause: correct function | 13/18 (72%) | 13/18 (72%) |
-| Tokens per investigation, mean | 23,716 | 17,526 |
-| Tokens, p50 / p95 | 17,102 / 42,616 | 14,695 / 33,679 |
-| Tokens, mean: code bugs / other | 25,865 / 19,415 | 22,009 / 8,561 |
-| Latency, p50 / p95 | 6.4 s / 17.8 s | 6.4 s / 15.1 s |
+| Root cause: correct file | 16/18 (89%) | 15/18 (83%) |
+| Root cause: correct function | 16/18 (89%) | 14/18 (78%) |
+| Tokens per investigation, mean | 26,049 | 20,592 |
+| Tokens, p50 / p95 | 23,854 / 47,323 | 20,336 / 43,233 |
+| Tokens, mean: code bugs / other | 27,756 / 22,634 | 25,930 / 9,917 |
+| Latency, p50 / p95 | 6.3 s / 14.2 s | 6.0 s / 19.2 s |
 | Failed runs | 0/27 | 0/27 |
 
-**The graph does not pay off on the lab.** Accuracy is equal and the graph-guided agent uses 35% more tokens, not counting the summaries made at ingestion. Likely reasons, from the traces; none was tested separately:
+**The graph does not clearly pay off on the lab.** Two more right answers out of 18 is within the noise, and the graph-guided agent uses 26% more tokens, not counting the summaries made at ingestion. Likely reasons, from the traces; none was tested separately:
 
 - The lab is tiny. A service file has 1 to 5 KB, so a whole file costs little more than one function, and the stack trace already names the files. A larger repository is needed to test the claim that the graph saves tokens.
-- The graph tools cost tokens before they help: the first call has about 1,630 input tokens instead of 1,130 (more tool descriptions), they are sent again with every call, and the agent makes more calls (154 instead of 126).
-- It also maps stack frames to symbols when the code is not the suspect, which is wasted on infrastructure failures. One run on `database-too-many-connections` went on searching the code until the token budget (72,879 tokens) and blamed the pool size. That is the only wrong category.
+- The graph tools cost tokens before they help: their descriptions are sent with every call (about 1,630 input tokens in the first call instead of 1,130), and the agent makes more calls (161 instead of 143).
+- It also looks at code when the code is not the suspect. Most of the difference comes from the infrastructure and configuration scenarios; one run on `database-wrong-password` used 96,732 tokens.
 
-**What the misses have in common.** In all 10 wrong answers (5 per agent) the report names the faulty function, but not in its first code evidence, where the crash site or a related class or model comes first. All 10 have a confidence of 0.95 or more and pass the [confidence gate](../architecture/agentic-workflows.md#investigation-agent): the model's confidence says nothing about whether the cited function is right.
+**What the misses have in common.** Four of the six are `product-list-swapped-return`, where the agents want to change the endpoint that unpacks the tuple instead of the service that returns it in the wrong order. That would also stop the error, but it contradicts the service's return type. All six have a confidence of 0.95 or more and pass the [confidence gate](../architecture/agentic-workflows.md#investigation-agent): the model's confidence says nothing about whether the function is right.
 
-**Limits.** 18 code runs per agent are few: differences of one or two answers mean nothing. The scenarios were written together with the harness, for one small application.
+**Limits.** 18 code runs per agent are few: differences of one or two answers mean nothing. The scenarios were written together with the harness, for one small application, and the wording of `function_to_change` was corrected once after seeing results on them (below).
 
-**Cost** is $0 in the files because no token prices are configured. Sarvam's pages list different prices for this model; at [₹10 input and ₹25 output per million tokens](https://docs.sarvam.ai/api/pricing) the 27 runs cost about ₹7.4 (graph, 570,593 in / 69,729 out) and ₹5.8 (naive, 404,011 in / 69,204 out).
+**Cost** is $0 in the files because no token prices are configured. Sarvam's pages list different prices for this model; at [₹10 input and ₹25 output per million tokens](https://docs.sarvam.ai/api/pricing) the 27 runs cost about ₹8.2 (graph, 627,256 in / 76,060 out) and ₹6.7 (naive, 480,099 in / 75,893 out).
+
+#### History: the function to change
+
+All on 2026-12-12, 27 runs per agent each. "Function" is the number of right functions out of 18.
+
+| Commit | Report | Function: graph / naive | Failed: graph / naive |
+|---|---|---|---|
+| `ae93c33` | no field; first code evidence counts | 13 / 13 | 0 / 0 |
+| `bcf8406` | optional nested object, required by a validator | 6 / 8 | 11 / 9 |
+| `fdb4c8e` | two flat required strings | 6 / 14 | 0 / 0 |
+| `440b81b` | also accepts symbol IDs; "function, method or property" | 16 / 14 | 0 / 0 |
+
+- **Before the field,** all 10 wrong reports named the faulty function in the text or in a later evidence item, but had the crash site or a related class first.
+- **Optional nested object:** Sarvam left it out and kept leaving it out when told it was missing, so runs with a good diagnosis failed. Fields the model must fill have to be flat and in the schema's `required` list.
+- **Symbol IDs:** the graph-guided agent often gave `<module>:<name>`, which the backend did not recognize; 7 of its 12 misses were this bug. In 4 runs, 2 per agent, the field was blank for the property `OrderItem.subtotal`.
+- In the final runs the first code evidence would have been right in 12 of 18 for both agents, so the field is the better pointer. Every function named there exists in the graph (`verified`).
