@@ -238,9 +238,10 @@ def test_function_to_change_is_looked_up(sessions):
         )
         return asyncio.run(graph_context.verify_function(report))
 
-    found = check("app/orders.py", "checkout()")
-    assert (found.verified, found.function) == (True, "checkout")
-    assert found.symbol_id == "app.orders:checkout"
+    for name in ("checkout", "checkout()", "app.orders:checkout"):
+        found = check("app/orders.py", name)
+        assert (found.verified, found.function) == (True, "checkout")
+        assert found.symbol_id == "app.orders:checkout"
 
     # A wrong name is kept, so a human can still see what was meant.
     for file, function in (("app/orders.py", "refund"), ("app/x.py", "checkout")):

@@ -74,8 +74,8 @@ class InvestigationReport(BaseModel):
     )
     function_to_change: str = Field(
         description=(
-            "For category code: name of the function whose source contains the "
-            "defect and has to be edited, with its class for a method "
+            "For category code: name of the function, method or property whose "
+            "source contains the defect and has to be edited, with its class if it has one "
             "(Class.method). This is not always where the exception was raised: "
             "if that function only received bad data, name the one that produced "
             "it. Empty string for other categories, or if the code to change is "

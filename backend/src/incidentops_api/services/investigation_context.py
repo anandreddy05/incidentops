@@ -410,7 +410,8 @@ class InvestigationContext:
         ``None`` for other categories, or if the report names no file.
         """
         file = report.file_to_change.strip()
-        name = report.function_to_change.strip().removesuffix("()")
+        # Agents that see symbol IDs like to give the whole ID, <module>:<name>.
+        name = report.function_to_change.strip().removesuffix("()").rpartition(":")[2]
         if report.category != "code" or not file:
             return None
         symbol = None
