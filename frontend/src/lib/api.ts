@@ -99,7 +99,14 @@ export type Investigation = {
 
 export type Remediation = {
   id: string;
-  status: "running" | "awaiting_review" | "failed";
+  status:
+    | "running"
+    | "awaiting_review"
+    | "revising"
+    | "approved"
+    | "pr_opened"
+    | "rejected"
+    | "failed";
   branch: string;
   workspace_path: string;
   base_commit: string | null;

@@ -127,22 +127,25 @@ An unknown symbol ID is an error, not an empty result. A list tool without resul
 
 ### Coding agent
 
-✅ Implemented in plan Step 12, up to the stored diff. `services/remediation_service.py` runs it as a background task: `running` → `awaiting_review` or `failed`. Nothing is committed or pushed; that follows approval in Step 13.
+✅ Implemented in plan Step 12, up to the stored diff. `services/remediation_service.py` runs it as a background task: `running` → `awaiting_review` or `failed`. Nothing is committed or pushed; that follows the [human approval](#human-approval).
 
 ```mermaid
 flowchart LR
     START((start)) --> agent[agent<br/>LLM with tools]
     agent -->|tool calls| tools[tools<br/>one after the other]
-    tools -->|tests passed or<br/>3 runs used| END((end))
+    tools -->|3 runs used| END((end))
+    tools -->|tests passed| review[review<br/>interrupt: waits for a human]
+    review -->|rejected with a comment| agent
     tools --> agent
     agent -->|no tool calls,<br/>budget or step limit| validate[validate<br/>runs the tests]
     validate -->|not passed, limits left| agent
-    validate --> END
+    validate -->|tests passed| review
+    validate -->|limit reached| END
 ```
 
-**Start.** Automatically after an investigation whose report passes `passes_remediation_gate`, or by a human through `POST /investigations/{id}/remediations` for any `code` report. Other categories are refused: there is no code to fix. An investigation has at most one remediation that is not `failed`, enforced by a partial unique index. The agent is off unless `WORKSPACE_DIR` and `LAB_TEST_DATABASE_URL` are configured.
+**Start.** Automatically after an investigation whose report passes `passes_remediation_gate`, or by a human through `POST /investigations/{id}/remediations` for any `code` report. Other categories are refused: there is no code to fix. An investigation has at most one remediation that is not `failed` or `rejected`, enforced by a partial unique index. The agent is off unless `WORKSPACE_DIR` and `LAB_TEST_DATABASE_URL` are configured.
 
-**Workspace.** `services/workspace.py` `Workspace`: `git clone --no-hardlinks` of the lab checkout's last commit into `WORKSPACE_DIR/<remediation-id>`, on a new branch `incidentops/fix-<short-id>`, then `uv sync --frozen` into the clone's own `.venv`. The clone's `origin` (the local checkout) is removed, so nothing can be pushed to it. The checkout is only read, also by git (`--no-optional-locks`). If the function to change is in a file with uncommitted changes, the run fails with that message, because the clone would hold other code than the investigated one. Workspaces are kept, Step 13 pushes from them; delete old ones by hand.
+**Workspace.** `services/workspace.py` `Workspace`: `git clone --no-hardlinks` of the lab checkout's last commit into `WORKSPACE_DIR/<remediation-id>`, on a new branch `incidentops/fix-<short-id>`, then `uv sync --frozen` into the clone's own `.venv`. The clone's `origin` (the local checkout) is removed, so nothing can be pushed to it. The checkout is only read, also by git (`--no-optional-locks`). If the function to change is in a file with uncommitted changes, the run fails with that message, because the clone would hold other code than the investigated one. Workspaces are kept, because a revision continues in them; delete old ones by hand. Nothing is pushed from them.
 
 **Input.** The incident and its events, the report (root cause, function to change, evidence, suggested actions) and the list of existing test files.
 
@@ -181,10 +184,50 @@ flowchart LR
 
 ### Human approval
 
-- The remediation graph uses a **LangGraph Postgres checkpointer** and pauses with `interrupt` after validation. A paused run survives API restarts.
-- `approve` or `reject` (with a comment) is recorded in the `approvals` table, then the graph resumes.
-- **Reject with comment:** the comment goes to the coding agent, which revises; at most 2 review rounds.
-- **Approve:** the push service first checks that an approval record exists for this remediation, then pushes the branch and opens a PR through the GitHub API (`GITHUB_TOKEN`, `LAB_REPO`). It never pushes to the default branch, never merges and never deploys. CI on the lab runs on the PR.
+Implemented in plan Step 13. A pull request on the real GitHub is not verified yet ([plan.md](../../plan.md)). `services/review_service.py` records the decisions, `services/publish_service.py` publishes.
+
+```mermaid
+stateDiagram-v2
+    running --> awaiting_review: tests passed
+    awaiting_review --> revising: reject with a comment, at most twice
+    revising --> awaiting_review: tests passed
+    awaiting_review --> rejected: reject
+    awaiting_review --> approved: approve
+    approved --> pr_opened: pushed, PR opened
+    approved --> awaiting_review: not published, see error
+    running --> failed
+    revising --> failed
+```
+
+**Pause.** With passing tests the graph stops at `interrupt` in its `review` node. The conversation is stored by `core/checkpoints.py`, LangGraph's Postgres checkpointer with the remediation ID as thread, and the files are in the workspace, so a paused fix survives a restart. `ThreadedPostgresSaver` runs the synchronous saver in threads, because the asynchronous one does not work on uvicorn's event loop on Windows. The saved state contains every file the agent read; it is deleted when the fix is published, rejected for good or failed.
+
+**Decision.** Every decision is one row in `approvals`, committed together with the new status: decision, comment, actor (as the caller states it, there is no login) and the SHA-256 of the diff that was reviewed.
+
+**Reject with a comment.** The agent goes on in the same conversation and the same workspace:
+
+- At most 2 revisions. A third rejection is final, with or without a comment.
+- The agents must still be approved for the incident.
+- Each round has its own limits (3 test runs, token budget, LLM calls).
+- The workspace must still hold exactly the reviewed diff; otherwise the revision fails.
+- The tests do not run until the change differs from the rejected one.
+- A revision that does not get its tests to pass ends as `failed`, and the fix before it cannot be approved any more. The coding agent can be started again.
+- The agent cannot delete a file it added; it can only change it.
+
+**Approve.** The graph is not resumed, because no agent work is left. `publish` does, in this order:
+
+1. Check that the status is `approved`, that an `approve` row exists for the hash of the stored diff, and that the branch is named like a fix. Otherwise nothing is sent.
+2. Check on GitHub that the base commit is on the default branch. A lab commit that was never pushed would otherwise be published along with the fix, without anyone having approved it.
+3. Clone the local checkout into a temporary directory, apply the **stored diff** to the base commit, commit and push to the fix's own branch. Never with force and never to the default branch.
+4. Open the pull request, or reuse an open one of that branch.
+
+Decisions behind this:
+
+- *Not pushed from the workspace.* The model's tests ran there with the rights of the API process and could have left git hooks or settings, which would run with the token. Applying the stored diff also guarantees that exactly the reviewed change goes out.
+- *Failures go back to the human.* If publishing fails or is cut off by a restart, the fix is `awaiting_review` again with the `error`. Approving again is safe: the same diff gives the same commit.
+- *Token.* Git gets it through the environment, not the command line or a file, for `https://github.com/` only. Other credentials of the computer are not used.
+- *Mentions.* `@` in text from the model or telemetry is defused, so that `@app.get` in a pull request does not notify a stranger.
+
+It never merges and never deploys. CI on the pull request is plan Step 14.
 
 ### Observability
 

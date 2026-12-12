@@ -50,9 +50,9 @@ Maps README capabilities ([requirements](requirements.md) IDs) to the code as of
 | REM-1…2 | Patch proposals from a report, code found through the graph | ✅ `agents/coding_agent.py`, `services/remediation_service.py` (plan Step 12): starts after a confident code report or on request, if a human approved the agents for the incident |
 | REM-3 | Reviewable diffs | ✅ `remediations.diff`, `GET /api/v1/remediations/{id}`; reasoning and evidence are in the investigation's report |
 | REM-4 | Validation in an isolated clone | ⚠️ `services/workspace.py`: separate clone, the lab's whole suite. The tests run without an operating-system sandbox |
-| REM-5, REM-7 | Review, approval, revise on feedback | 📋 plan Step 13 |
+| REM-5, REM-7 | Review, approval, revise on feedback | ✅ `services/review_service.py`, `POST /remediations/{id}/approve` and `/reject` (plan Step 13); at most 2 revisions. API only, buttons follow in Step 16 |
 | REM-6 | Regression test per fix | ✅ Required; must pass with the fix and fail without it, checked by the backend (plan Step 12) |
-| REM-8…9 | Branch + PR after approval; CI on the lab | 📋 plan Steps 13–14 |
+| REM-8…9 | Branch + PR after approval; CI on the lab | ⚠️ `services/publish_service.py` (plan Step 13): tested with a local remote and a simulated GitHub API, no real PR yet. CI is Step 14 |
 
 ## Knowledge graph
 
@@ -68,8 +68,8 @@ Maps README capabilities ([requirements](requirements.md) IDs) to the code as of
 |---|---|---|---|
 | HITL-1 | Controlled tool execution | ✅ | Investigation tools are read-only, bound to one incident and size-capped in `InvestigationContext`. The coding agent's file and test rules are in `Workspace` and `RemediationContext` |
 | HITL-2 | Timeouts / retries / failure handling | ✅ | Investigations: LLM retries, run timeout, `failed` with error, interrupted runs marked at startup (plan Step 8). Ingestions lack the startup cleanup |
-| HITL-3 | State persistence and recovery | 📋 | No LangGraph checkpointer |
-| HITL-4…6 | Human review, approval checkpoints, audit | ⚠️ | A human must approve the agents per incident (`decision_service.py`); approval of a diff is plan Step 13. Only the last decision is stored, no audit log. Execution history exists in `agent_steps` (NFR-5) |
+| HITL-3 | State persistence and recovery | ⚠️ | A fix that awaits review survives a restart (`core/checkpoints.py`, plan Step 13). Runs cut off while an agent works are marked failed, not resumed |
+| HITL-4…6 | Human review, approval checkpoints, audit | ⚠️ | A human must approve the agents per incident (`decision_service.py`, only the last decision is stored) and every diff before it is pushed (`review_service.py`, every decision is kept in `approvals`). No login, so the name in it is not checked. Execution history exists in `agent_steps` (NFR-5) |
 | NFR-5 | LLM and tool calls inspectable (tokens, cost, latency, errors) | ✅ | Plan Step 7, `services/step_recorder.py` → `agent_steps`, `GET /api/v1/investigations/{id}/steps`. Used by ingestion summaries, investigations and remediations |
 | NFR-6 | LLM provider abstraction | ✅ | `core/llm.py` `get_llm()` (Sarvam, OpenAI) and `compute_cost()`. Used by summaries and investigations. Sarvam tool calling, structured output and token usage verified live on 2026-12-11 (`tests/test_llm.py --live`) |
 

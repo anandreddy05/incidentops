@@ -80,7 +80,8 @@ export function RemediationCard({ investigation }: { investigation: Investigatio
   const path = `/investigations/${investigation.id}/remediations`;
   const remediations = useApi<Remediation[]>(path, polling);
   const newest = remediations.data?.[0];
-  const running = newest?.status === "running";
+  const working = newest?.status === "running" || newest?.status === "revising";
+  const running = working || newest?.status === "approved";
   const steps = useApi<Step[]>(
     newest ? `/remediations/${newest.id}/steps` : null,
     running ? RUNNING_POLL_MS : null,
@@ -125,7 +126,7 @@ export function RemediationCard({ investigation }: { investigation: Investigatio
               </Fact>
             </dl>
           )}
-          {running && (
+          {working && (
             <Muted>
               The coding agent is working in its own clone of the repository.
             </Muted>
@@ -139,7 +140,7 @@ export function RemediationCard({ investigation }: { investigation: Investigatio
           )}
           {newest?.error && <ErrorNote>{newest.error}</ErrorNote>}
           {newest && <Result remediation={newest} />}
-          {remediations.data && (!newest || newest.status === "failed") && (
+          {remediations.data && (!newest || ["failed", "rejected"].includes(newest.status)) && (
             <>
               {!newest && (
                 <Muted>
@@ -159,7 +160,7 @@ export function RemediationCard({ investigation }: { investigation: Investigatio
         <StepTimeline
           title="Steps of the coding agent"
           steps={steps.data}
-          running={running}
+          running={working}
         />
       )}
     </>

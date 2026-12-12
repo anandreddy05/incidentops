@@ -4,7 +4,7 @@
 
 **Current goal: a working MVP, built step by step from [plan.md](plan.md).** Flow: error in `incidentops-lab` → incident with stack trace → graph-guided investigation agent → if code and confident: coding agent writes fix + regression test → human approves → branch pushed and PR opened → CI. Otherwise: report with likely cause and suggested actions. Every LLM and tool call is traced with tokens, cost and latency, and evals measure quality. Work on the current plan step; anything not in the plan is out of scope unless the user asks.
 
-**Reality check:** this is an early-stage backend. Incident and event intake work. Repository ingestion (`POST /api/v1/repositories/ingest`) runs the Tree-sitter analysis, adds docstring or LLM summaries (cached in Postgres), and writes the code graph to Neo4j. No agent starts until a human hands the incident to the agents (`POST /api/v1/incidents/{id}/decision`, one approval for both agents, checked in the services). `POST /api/v1/investigations/{id}/run` then starts the LangGraph investigation agent in the background; it reads incident events, the lab's Prometheus metrics and the code graph through read-only tools and stores a structured report. Only confident code reports pass the confidence gate (`completed`); the rest end as `needs_review`. `uv run python -m evals.run` measures the agent on 9 recorded failures against a naive baseline; it does not clearly beat that baseline. The Next.js dashboard in `frontend/` shows incidents, investigations with their trace, and metrics. If `WORKSPACE_DIR` and `LAB_TEST_DATABASE_URL` are set, a confident code report starts the coding agent, which writes a fix and a regression test in a separate clone, runs the lab's tests, checks that the regression test fails without the fix and stores a diff (`awaiting_review`). There is no approval of the diff, commit, push or PR yet. Read [docs/project-status.md](docs/project-status.md) before assuming anything works.
+**Reality check:** this is an early-stage backend. Incident and event intake work. Repository ingestion (`POST /api/v1/repositories/ingest`) runs the Tree-sitter analysis, adds docstring or LLM summaries (cached in Postgres), and writes the code graph to Neo4j. No agent starts until a human hands the incident to the agents (`POST /api/v1/incidents/{id}/decision`, one approval for both agents, checked in the services). `POST /api/v1/investigations/{id}/run` then starts the LangGraph investigation agent in the background; it reads incident events, the lab's Prometheus metrics and the code graph through read-only tools and stores a structured report. Only confident code reports pass the confidence gate (`completed`); the rest end as `needs_review`. `uv run python -m evals.run` measures the agent on 9 recorded failures against a naive baseline; it does not clearly beat that baseline. The Next.js dashboard in `frontend/` shows incidents, investigations with their trace, and metrics. If `WORKSPACE_DIR` and `LAB_TEST_DATABASE_URL` are set, a confident code report starts the coding agent, which writes a fix and a regression test in a separate clone, runs the lab's tests, checks that the regression test fails without the fix and stores a diff (`awaiting_review`). The agent then pauses (LangGraph Postgres checkpointer) until a human decides through `POST /api/v1/remediations/{id}/approve` or `/reject`: a rejection with a comment is revised, at most twice; an approval pushes a branch and opens a PR if `LAB_REPO` and `GITHUB_TOKEN` are set. Publishing was only tested with a simulated GitHub; the dashboard has no approve or reject buttons yet. Read [docs/project-status.md](docs/project-status.md) before assuming anything works.
 
 ## Architectural principles (binding)
 
@@ -21,7 +21,7 @@
 
 ## Stack
 
-Python 3.13, uv, FastAPI, SQLAlchemy 2 (sync, psycopg 3), Pydantic v2, Alembic, PostgreSQL 16, Neo4j 5 (async driver), tree-sitter + tree-sitter-python, LangGraph/LangChain, langchain-sarvam, httpx (Prometheus HTTP API), pytest, Ruff, Docker Compose. Next.js, TypeScript and Tailwind (frontend). Planned: LangGraph Postgres checkpointer, GitHub API via httpx (PRs).
+Python 3.13, uv, FastAPI, SQLAlchemy 2 (sync, psycopg 3), Pydantic v2, Alembic, PostgreSQL 16, Neo4j 5 (async driver), tree-sitter + tree-sitter-python, LangGraph/LangChain, langchain-sarvam, langgraph-checkpoint-postgres, httpx (Prometheus and GitHub APIs), pytest, Ruff, Docker Compose. Next.js, TypeScript and Tailwind (frontend).
 
 ## Where things are
 
@@ -29,10 +29,10 @@ Python 3.13, uv, FastAPI, SQLAlchemy 2 (sync, psycopg 3), Pydantic v2, Alembic, 
 |---|---|
 | `backend/src/incidentops_api/main.py`, `api.py` | App, lifespan, `/health`, `/api/v1` routes |
 | `…/models.py`, `schemas/`, `db/`, `backend/migrations/` | Postgres models, Pydantic schemas, session, Alembic |
-| `…/services/` | Investigation and remediation runs and what their agents may do (`investigation_context.py`, `remediation_context.py`, `workspace.py`), grep evidence search, telemetry normalization, repository ingestion, code summaries |
+| `…/services/` | Investigation and remediation runs and what their agents may do (`investigation_context.py`, `remediation_context.py`, `workspace.py`), review and publishing of fixes (`review_service.py`, `publish_service.py`), grep evidence search, telemetry normalization, repository ingestion, code summaries |
 | `…/code_intelligence/` | Scanner, parser, structure/module/import/symbol resolution |
 | `…/graph/` | Neo4j graph builder, writer and query service |
-| `…/core/` | Settings, logging, Neo4j connection, LLM factory |
+| `…/core/` | Settings, logging, Neo4j connection, LLM factory, agent checkpoints |
 | `…/agents/`, `…/tools/` | LangGraph investigation agent, coding agent and their tools |
 | `backend/tests/` | pytest suite |
 | `backend/evals/` | Eval scenarios, runner, naive baseline, results |
@@ -60,6 +60,7 @@ npm run lint && npm run typecheck && npm run build
 
 - Neo4j is optional: the app starts without it (`/health` → `degraded`), and tests stub it as unavailable (`tests/conftest.py`). Graph code must check `neo4j_connection.is_connected`.
 - API tests use SQLite, not Postgres.
+- LangGraph creates its own `checkpoint*` tables; Alembic ignores them. Fixes are published from the stored diff in a fresh clone, never from the agent's workspace.
 - The coding agent fixes the lab's last **commit**: a bug that is only in the working tree is refused. The lab's test suite deletes all data of `LAB_TEST_DATABASE_URL`.
 - Code-intelligence paths are repository-relative POSIX everywhere; symbol IDs are `<module>:<qualified_name>`. Test resolution end to end through `RepositoryAnalyzer` (`tests/fixtures/sample_repo`), not only with hand-built relative paths. See [code-intelligence.md](docs/architecture/code-intelligence.md).
 - Changes to `incidentops-lab` (stack traces in events, CI workflow, planted bugs) are made by its owner or with explicit approval. Its tests need the lab's own test Postgres (port 5434).

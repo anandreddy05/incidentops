@@ -243,17 +243,23 @@ Milestone A alone is a complete resume project. Do not start B until A is demoab
 
 **Follow-up 2026-12-12, asked for by the owner: human decision and regression check.** (1) No agent starts until a human decides on the incident: fix it themselves, or approve the agents with one click. That click covers the investigation and, for a confident code defect, the coding agent; services check it ([backend.md](docs/architecture/backend.md#human-decision)). (2) A fix passes only if its regression test fails without it ([agentic-workflows.md](docs/architecture/agentic-workflows.md#coding-agent)). (3) The dashboard shows the decision, the classification and the fix. Full suite 352 passed, 2 skipped; ruff, frontend lint, type check and build clean; migration `3c320f11fdb2` up, down and checked on Postgres. Live on `sarvam-105b`, scripted in Edge, on temporary lab clones and a throwaway Postgres, one run each: nothing ran before the decision and the API refused a run (409) while a person had the incident; `cart-missing-return` → code 0.95, report 12 s and a fix ready for review 97 s after the click, 1 test run, 80,136 tokens, regression test fails without the fix; `database-down` (no metrics available) → infrastructure, 6 s, coding agent not started. No console errors; lab checkout hash unchanged.
 
-### Step 13: Human approval and push ⬜
+### Step 13: Human approval and push 🟡 (built; a real PR is still to be verified)
 
 **Goal:** nothing leaves the workspace without a recorded human approval.
 
-- [ ] LangGraph Postgres checkpointer. The remediation graph pauses with `interrupt` after validation.
-- [ ] `approvals` table and API: `POST /api/v1/remediations/{id}/approve`, `.../reject` (with comment).
-- [ ] Reject with comment → agent revises (at most 2 rounds) → paused again for review.
-- [ ] Approve → push the branch to the lab remote and open a PR through the GitHub API (`GITHUB_TOKEN`, `LAB_REPO`). The push service checks for an approval record before doing anything. Never push to the default branch.
-- [ ] A paused remediation survives an API restart and resumes on approval.
+- [x] LangGraph Postgres checkpointer. The remediation graph pauses with `interrupt` after validation.
+- [x] `approvals` table and API: `POST /api/v1/remediations/{id}/approve`, `.../reject` (with comment).
+- [x] Reject with comment → agent revises (at most 2 rounds) → paused again for review.
+- [x] Approve → push the branch to the lab remote and open a PR through the GitHub API (`GITHUB_TOKEN`, `LAB_REPO`). The push service checks for an approval record before doing anything. Never push to the default branch.
+- [x] A paused remediation survives an API restart and resumes on approval.
 
 **Done when:** approve opens a real PR; reject-with-feedback produces a revised diff; restart-then-approve works.
+
+- [ ] **Open:** approve opens a real PR. Needs `GITHUB_TOKEN` and `LAB_REPO` in `.env`, and the planted bug pushed to the lab's default branch, because a fix based on an unpushed commit is refused ([development-setup.md](docs/engineering/development-setup.md#publishing-fixes)).
+
+**Verified 2026-12-12:** `test_reviews.py` (22, one on the real Postgres checkpointer); full suite 374 passed, 2 skipped with Neo4j and Postgres running; ruff, frontend lint, type check and build clean; migration `bb6aef3d851a` up, down and checked on a throwaway Postgres. Live on `sarvam-105b` through the API, on a temporary lab clone with `cart-missing-return` committed, throwaway databases, and the API process killed between the steps: fix ready for review (2 test runs, 100,894 tokens, 128 s) → kill, restart, reject with a comment → the agent resumed and changed only the test, as asked (1 test run, 38,017 tokens, 37 s) → kill, restart, approve → branch pushed with exactly that diff on top of `main`, PR request sent, 4 s. The push went to a local bare repository and GitHub's API was simulated; only the shape of its read answers was compared with the real API. The lab checkout hash was unchanged. Before that, one investigation of the same incident ran into its token budget and named the wrong function (`needs_review`, 0.7); a fix started from it by hand failed after 3 test runs (193,337 tokens).
+
+**Decided:** approval does not resume the graph, because no agent work is left: the service publishes the stored diff and then deletes the agent's saved state. Only a rejection with a comment resumes it. Rejecting without a comment drops the fix for good. Reasons and the push rules: [agentic-workflows.md](docs/architecture/agentic-workflows.md#human-approval).
 
 ### Step 14: CI on the lab ⬜
 

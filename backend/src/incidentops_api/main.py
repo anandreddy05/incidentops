@@ -41,7 +41,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     A failed connection does not stop startup: the API serves without graph
     features until a later ``try_connect`` (from ``/health``, ingestion or an
     investigation) succeeds. Investigations and remediations that a previous
-    process left ``running`` are marked failed.
+    process left unfinished are cleaned up; those that await review stay paused.
     """
     logger.info("IncidentOps API starting")
 
@@ -52,7 +52,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         ):
             interrupted = await run_in_threadpool(fail_interrupted, SessionLocal)
             if interrupted:
-                logger.warning("Marked %d interrupted %s(s) failed", interrupted, kind)
+                logger.warning("Cleaned up %d interrupted %s(s)", interrupted, kind)
     except SQLAlchemyError:
         # Start anyway, so that /health can report the database as down.
         logger.exception("Could not check for interrupted runs")

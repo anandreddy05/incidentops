@@ -15,6 +15,7 @@ dependencies = [
     "langchain-openai>=1.8.5",
     "langchain-sarvam>=0.1.2",
     "langgraph>=1.2.25",
+    "langgraph-checkpoint-postgres>=3.3.0",
     "neo4j>=6.4.1",
     "pathspec>=1.1.1",
     "psycopg[binary]>=3.3.9",
@@ -45,6 +46,7 @@ pythonpath = ["."]
 norecursedirs = ["fixtures", ".*", "__pycache__"]
 markers = [
     "neo4j: needs a running Neo4j (uses the real connection instead of the unavailable stub)",
+    "postgres: needs a running PostgreSQL; works in a database of its own and is skipped without one",
     "real_test_run: the coding agent's test runs start pytest in a subprocess instead of a fast fake",
     "live: calls the live LLM provider and costs money; skipped unless pytest runs with --live",
 ]

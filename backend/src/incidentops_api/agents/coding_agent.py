@@ -1,5 +1,6 @@
 """LangGraph coding agent: writes a fix and a regression test in a workspace and
-runs the tests until they pass or a limit is reached.
+runs the tests until they pass or a limit is reached. With passing tests it
+pauses for a human review, and goes on from there if the fix is rejected.
 
 Run by :mod:`incidentops_api.services.remediation_service`. Design:
 docs/architecture/agentic-workflows.md.
@@ -16,9 +17,10 @@ from langchain_core.messages import (
     SystemMessage,
     ToolMessage,
 )
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
-from langgraph.types import RetryPolicy
+from langgraph.types import RetryPolicy, interrupt
 
 from incidentops_api.agents.common import MAX_LLM_ATTEMPTS, count_tokens, tool_error
 from incidentops_api.core.config import get_settings
@@ -69,15 +71,21 @@ INVALID_REPLY_PROMPT = (
 
 
 class RemediationState(TypedDict, total=False):
-    """State passed between the nodes. ``tokens_used`` and ``llm_calls`` add up
-    over the run; ``stop_reason`` is set by the last node. The files and the
-    test results are in the :class:`RemediationContext`.
+    """State passed between the nodes, stored by the checkpointer.
+
+    ``tokens_used`` and ``llm_calls`` add up over all review rounds;
+    ``earlier_tokens`` and ``earlier_calls`` are their values when the current
+    round began, because the limits are per round. ``stop_reason`` is set when a
+    round ends. The files and the test results are in the
+    :class:`RemediationContext`.
     """
 
     messages: Annotated[list[BaseMessage], add_messages]
     tokens_used: Annotated[int, add]
     llm_calls: Annotated[int, add]
-    stop_reason: RemediationStopReason
+    earlier_tokens: int
+    earlier_calls: int
+    stop_reason: RemediationStopReason | None
 
 
 def initial_message(task: dict[str, Any]) -> HumanMessage:
@@ -88,7 +96,18 @@ def initial_message(task: dict[str, Any]) -> HumanMessage:
     )
 
 
-def build_coding_graph(context: RemediationContext):
+def review_message(comment: str) -> HumanMessage:
+    """The message that starts a revision."""
+    return HumanMessage(
+        "A human reviewed your change and rejected it with this comment:\n"
+        f"{comment}\n\n"
+        "Revise your change accordingly and keep what the comment does not "
+        "question. Your files are as you left them. Then call run_tests; you have "
+        "new runs. The regression test must still fail without the fix."
+    )
+
+
+def build_coding_graph(context: RemediationContext, checkpointer: BaseCheckpointSaver):
     """Compile the agent graph.
 
     - ``agent`` calls the LLM with the tools bound.
@@ -96,9 +115,12 @@ def build_coding_graph(context: RemediationContext):
       must see the files written before it. Errors go back to the model.
     - ``validate`` runs the tests when the model stops or a limit is reached
       without a passing run, so the result never rests on the model's word.
+    - ``review`` pauses the graph once the tests pass. It is resumed only with
+      the comment of a rejection, which starts another round with ``context``
+      and limits of its own. An approved fix needs no agent any more.
 
-    The run ends when the tests pass, when the test runs are used up, when the
-    tokens reach ``REMEDIATION_TOKEN_BUDGET`` or after ``MAX_LLM_CALLS`` calls.
+    A round ends without a fix when the test runs are used up, when its tokens
+    reach ``REMEDIATION_TOKEN_BUDGET`` or after ``MAX_LLM_CALLS`` calls.
     LLM errors are retried twice with backoff and then raised.
 
     Raises:
@@ -116,14 +138,14 @@ def build_coding_graph(context: RemediationContext):
     )
 
     def limit(state: RemediationState) -> RemediationStopReason | None:
-        if state["tokens_used"] >= budget:
+        if state["tokens_used"] - state.get("earlier_tokens", 0) >= budget:
             return "token_budget"
-        if state["llm_calls"] >= MAX_LLM_CALLS:
+        if state["llm_calls"] - state.get("earlier_calls", 0) >= MAX_LLM_CALLS:
             return "step_limit"
         return None
 
     def outcome(state: RemediationState) -> RemediationStopReason | None:
-        """Why the run is over, or ``None`` if it goes on."""
+        """Why the round is over, or ``None`` if it goes on."""
         if context.tests_passed:
             return "tests_passed"
         if context.attempts_used:
@@ -183,8 +205,20 @@ def build_coding_graph(context: RemediationContext):
             ]
         }
 
+    async def review_node(state: RemediationState) -> dict[str, Any]:
+        comment = interrupt("The fix awaits a human review")
+        return {
+            "messages": [review_message(comment)],
+            "earlier_tokens": state["tokens_used"],
+            "earlier_calls": state["llm_calls"],
+            "stop_reason": None,
+        }
+
     def after_step(state: RemediationState) -> str:
-        return END if state.get("stop_reason") else "agent"
+        reason = state.get("stop_reason")
+        if reason is None:
+            return "agent"
+        return "review" if reason == "tests_passed" else END
 
     retry = RetryPolicy(
         max_attempts=MAX_LLM_ATTEMPTS, initial_interval=RETRY_INTERVAL_SECONDS
@@ -193,8 +227,10 @@ def build_coding_graph(context: RemediationContext):
     builder.add_node("agent", agent_node, retry_policy=retry)
     builder.add_node("tools", tools_node)
     builder.add_node("validate", validate_node)
+    builder.add_node("review", review_node)
     builder.add_edge(START, "agent")
     builder.add_conditional_edges("agent", after_agent, ["agent", "tools", "validate"])
-    builder.add_conditional_edges("tools", after_step, ["agent", END])
-    builder.add_conditional_edges("validate", after_step, ["agent", END])
-    return builder.compile()
+    builder.add_conditional_edges("tools", after_step, ["agent", "review", END])
+    builder.add_conditional_edges("validate", after_step, ["agent", "review", END])
+    builder.add_edge("review", "agent")
+    return builder.compile(checkpointer=checkpointer)

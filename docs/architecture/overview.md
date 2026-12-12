@@ -82,7 +82,7 @@ flowchart TD
 | Component | Intended responsibility | Current state |
 |---|---|---|
 | FastAPI | All backend APIs | Incidents, events, investigations, remediations, metrics, ingestion, `/health` |
-| PostgreSQL | Operational data, evidence, execution history, approvals, remediation, audit | Seven tables; reports with evidence stored as JSON. No approvals |
+| PostgreSQL | Operational data, evidence, execution history, approvals, remediation, audit | Reports with evidence stored as JSON; `approvals` for fixes; LangGraph checkpoints of paused agents |
 | Neo4j | Shared code/runtime knowledge graph, retrieval | Code graph written by ingestion, read by the investigation agent |
 | Tree-sitter | Deterministic structural analysis | Python parser + resolvers, persisted to Neo4j by ingestion |
 | LangGraph | Workflows, checkpoints, recovery | Investigation agent and coding agent; no checkpointer |

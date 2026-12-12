@@ -1,4 +1,6 @@
-"""A small target repository with a defect, for the coding agent's tests."""
+"""A small target repository with a defect, for the coding agent's tests, and
+helpers to run the agent on it. The fixtures are in ``conftest.py``.
+"""
 
 import atexit
 import shutil
@@ -8,6 +10,9 @@ import tempfile
 from functools import cache
 from pathlib import Path
 
+from agent_fakes import ai
+
+from incidentops_api.models import Incident, Investigation
 from incidentops_api.schemas.remediation import TestResults
 from incidentops_api.services.workspace import Workspace
 
@@ -112,3 +117,59 @@ def run_tests_in_process(monkeypatch):
         )
 
     monkeypatch.setattr(Workspace, "run_tests", run_tests)
+
+
+TOTAL = {
+    "kind": "Function",
+    "symbol_id": "orders:total",
+    "qualified_name": "total",
+    "file": CODE,
+    "start_line": 1,
+    "end_line": 2,
+    "signature": "def total(prices)",
+}
+
+READ = ai(calls=[("read_file", {"path": CODE})])
+WRITE_FIX = ("write_file", {"path": CODE, "content": FIXED})
+WRITE_TEST = ("write_file", {"path": NEW_TEST, "content": REGRESSION_TEST})
+RUN = ("run_tests", {})
+
+
+def add_investigation(sessions, **changes):
+    values = {
+        "status": "completed",
+        "category": "code",
+        "confidence": 0.9,
+        "root_cause": "total() adds 1.",
+        "report": {
+            "function_to_change": {
+                "file": CODE,
+                "function": "total",
+                "symbol_id": "orders:total",
+                "verified": True,
+            },
+            "evidence": [],
+            "suggested_actions": ["Remove the + 1."],
+            "stop_reason": "finished",
+        },
+        "findings": [],
+        **changes,
+    }
+    with sessions() as db:
+        incident = Incident(title="Wrong total", handled_by="agents")
+        db.add(incident)
+        db.flush()
+        investigation = Investigation(incident_id=incident.id, **values)
+        db.add(investigation)
+        db.commit()
+        return investigation.id
+
+
+def remediate(client, investigation_id):
+    """Start a remediation and return it finished: ``TestClient`` runs
+    background tasks before it returns.
+    """
+    started = client.post(f"/api/v1/investigations/{investigation_id}/remediations")
+    assert started.status_code == 202, started.text
+    assert started.json()["status"] == "running"
+    return client.get(f"/api/v1/remediations/{started.json()['id']}").json()

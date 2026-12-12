@@ -37,6 +37,7 @@ uv run python -m evals.run             # evals; live LLM, costs money (see below
 | `test_workspace.py` | 30 | no (git) | The coding agent's clone: paths, test files, file limit, blank lines, diff, real pytest runs, timeout, environment |
 | `test_decisions.py` | 5 | no | Human decision on an incident: no agent starts without it, taking over, finished incidents |
 | `test_remediations.py` | 30 | no (git) | Remediation API and coding agent with a scripted model: retries, limits, guardrail errors, confidence gate, configuration, startup cleanup |
+| `test_reviews.py` | 22 | 1 `postgres` test | Review of a fix: revision, rounds, limits, approval record, push to a local remote, simulated GitHub API, failures and retries, resuming from the real checkpointer |
 | `test_health.py` | 4 | no | `/health` healthy / degraded / unhealthy, startup without Neo4j |
 | `test_step_recorder.py` | 13 | no | `StepRecorder` on runs of a minimal agent graph with a fake chat model: rows, errors, parallel tools, resumed runs; `GET /investigations/{id}/steps` |
 | `test_llm.py` | 5 | 2 `live` tests call the LLM provider | Live: tool call round trip, structured output, `usage_metadata`. Offline: `compute_cost`, unknown provider |
@@ -50,7 +51,8 @@ API tests build an in-memory **SQLite** engine (`StaticPool`), run `Base.metadat
 - `tests/agent_fakes.py` has the scripted chat model and the fake graph for agent tests.
 - Tests that run the agent use an SQLite **file** (`tmp_path`), not `StaticPool`: tools and the step recorder use sessions in several threads, and on one shared connection closing a session rolls back another's uncommitted insert.
 - `tests/remediation_fakes.py` makes a small git repository laid out like the lab. Its tests run with IncidentOps' own interpreter instead of `uv sync`. `test_remediations.py` replaces the test run by a fast fake, except in tests marked `real_test_run`.
-- `tests/conftest.py` clears `WORKSPACE_DIR` and `LAB_TEST_DATABASE_URL`, so no test starts the coding agent by accident.
+- `tests/conftest.py` clears `WORKSPACE_DIR`, `LAB_TEST_DATABASE_URL`, `LAB_REPO` and `GITHUB_TOKEN`, so no test starts the coding agent or publishes something by accident. It also has the fixtures shared by `test_remediations.py` and `test_reviews.py`; they use LangGraph's in-memory checkpointer.
+- The test marked `@pytest.mark.postgres` creates a database of its own on the configured server and drops it. It is skipped if PostgreSQL is down.
 - `test_health.py` monkeypatches `main.check_postgres` / `main.check_neo4j`. Import the module with `importlib.import_module("incidentops_api.main")`: the package also exports a stub function named `main` that shadows `from incidentops_api import main`.
 - PostgreSQL-specific behaviour and Alembic migrations are not exercised by tests.
 

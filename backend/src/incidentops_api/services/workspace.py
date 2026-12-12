@@ -156,8 +156,8 @@ def _run(
     return exit_code, text
 
 
-def _git(directory: Path, *args: str) -> str:
-    """Output of a git command.
+def run_git(directory: Path, *args: str, **variables: str) -> str:
+    """Output of a git command, run with the given extra environment variables.
 
     Raises:
         WorkspaceError: The command failed.
@@ -168,7 +168,7 @@ def _git(directory: Path, *args: str) -> str:
         ["git", "--no-optional-locks", "-c", "core.quotepath=off", *args],
         directory,
         GIT_TIMEOUT_SECONDS,
-        _environment(GIT_TERMINAL_PROMPT="0"),
+        _environment(GIT_TERMINAL_PROMPT="0", **variables),
     )
     if exit_code != 0:
         raise WorkspaceError(f"git {args[0]} failed: {output.strip()[-500:]}")
@@ -212,7 +212,7 @@ def keep_blank_lines(original: str, content: str) -> str:
 
 def has_uncommitted_changes(source: Path, file: str) -> bool:
     """Whether a file of the local checkout differs from its last commit."""
-    return bool(_git(source, "status", "--porcelain", "--", file).strip())
+    return bool(run_git(source, "status", "--porcelain", "--", file).strip())
 
 
 @dataclass(frozen=True)
@@ -239,7 +239,8 @@ class _TestRun:
 
 
 class Workspace:
-    """One clone, on its own branch. Create it with :meth:`create`.
+    """One clone, on its own branch. Open it with :meth:`create`, or with
+    :meth:`reopen` to go on after a review.
 
     Blocking; call it through ``run_in_threadpool``.
     """
@@ -256,11 +257,11 @@ class Workspace:
         self.max_files = max_files
         self.test_timeout = test_timeout
         self._test_database_url = test_database_url
-        self.base_commit = _git(self.root, "rev-parse", "HEAD").strip()
+        self.base_commit = run_git(self.root, "rev-parse", "HEAD").strip()
         self._base_files = set(
             filter(
                 None,
-                _git(self.root, "ls-tree", "-r", "-z", "--name-only", "HEAD").split(
+                run_git(self.root, "ls-tree", "-r", "-z", "--name-only", "HEAD").split(
                     "\0"
                 ),
             )
@@ -290,14 +291,14 @@ class Workspace:
         if root.exists():
             raise WorkspaceError(f"The workspace exists already: {root}")
         root.parent.mkdir(parents=True, exist_ok=True)
-        _git(
+        run_git(
             root.parent,
             *("clone", "--quiet", "--no-hardlinks"),
             # LF as in the commit, so the diff has no line-ending changes.
             *("-c", "core.autocrlf=false", str(source.resolve()), str(root)),
         )
-        _git(root, "remote", "remove", "origin")
-        _git(root, "checkout", "--quiet", "-b", branch)
+        run_git(root, "remote", "remove", "origin")
+        run_git(root, "checkout", "--quiet", "-b", branch)
         with (root / ".git" / "info" / "exclude").open("a", encoding="utf-8") as file:
             file.write("\n" + "\n".join(IGNORED) + "\n")
         return cls(
@@ -306,6 +307,42 @@ class Workspace:
             max_files=max_files,
             test_timeout=test_timeout,
         )
+
+    @classmethod
+    def reopen(
+        cls,
+        root: Path,
+        base_commit: str,
+        reviewed_diff: str,
+        *,
+        test_database_url: str,
+        max_files: int,
+        test_timeout: float,
+    ) -> "Workspace":
+        """Open an existing workspace again, to revise the change in it.
+
+        Raises:
+            ValueError: The test database is not a test database.
+            WorkspaceError: The workspace is gone, or it no longer holds exactly
+                the change that was reviewed.
+        """
+        check_test_database(test_database_url)
+        if not (root / ".git").is_dir():
+            raise WorkspaceError(f"The workspace does not exist any more: {root}")
+        workspace = cls(
+            root,
+            test_database_url=test_database_url,
+            max_files=max_files,
+            test_timeout=test_timeout,
+        )
+        # Safe to count as written: the comparison shows that these files are
+        # what the guardrails let through before the review.
+        workspace._written = workspace._git_status()
+        # The agent wrote them completely, so it knows their content.
+        workspace._known = set(workspace._written)
+        if workspace.base_commit != base_commit or workspace.diff() != reviewed_diff:
+            raise WorkspaceError("The workspace was changed since the review")
+        return workspace
 
     def install(self) -> None:
         """Install the locked dependencies into the clone's own environment.
@@ -438,7 +475,7 @@ class Workspace:
             raise ValueError("The content is too long")
         target = self.root / name
         if exists:
-            base = _git(self.root, "show", f"{self.base_commit}:{name}")
+            base = run_git(self.root, "show", f"{self.base_commit}:{name}")
             content = keep_blank_lines(base, content)
         try:
             ast.parse(content)
@@ -455,6 +492,14 @@ class Workspace:
 
     # Result
 
+    def _git_status(self) -> set[str]:
+        """Files that differ from the checked out commit, new ones included."""
+        status = run_git(
+            self.root,
+            *("status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"),
+        )
+        return {entry[3:] for entry in status.split("\0") if entry}
+
     def changed_files(self) -> list[str]:
         """Files that differ from the base commit, according to git.
 
@@ -462,11 +507,7 @@ class Workspace:
             PermissionError: Something other than ``write_file`` changed a file,
                 for example a test that the model wrote.
         """
-        status = _git(
-            self.root,
-            *("status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"),
-        )
-        changed = {entry[3:] for entry in status.split("\0") if entry}
+        changed = self._git_status()
         if unexpected := changed - self._written:
             raise PermissionError(
                 "Files were changed without write_file: "
@@ -485,8 +526,8 @@ class Workspace:
         files = self.changed_files()
         if not files:
             return ""
-        _git(self.root, "add", "--", *files)
-        return _git(
+        run_git(self.root, "add", "--", *files)
+        return run_git(
             self.root,
             *("diff", "--cached", "--no-color", "--no-ext-diff", self.base_commit),
         )
@@ -558,7 +599,7 @@ class Workspace:
             for name in fix.keys() - self._base_files:
                 (self.root / name).unlink(missing_ok=True)
             if known := sorted(fix.keys() & self._base_files):
-                _git(
+                run_git(
                     self.root,
                     *("restore", f"--source={self.base_commit}", "--worktree"),
                     *("--", *known),

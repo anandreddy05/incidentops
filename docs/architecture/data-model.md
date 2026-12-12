@@ -1,6 +1,6 @@
 # Data Model (PostgreSQL)
 
-**Responsibility (intended, per README):** incidents, telemetry, investigations, evidence, execution history, approvals, remediation records, audit data. **Current:** the first three and remediations, plus repository ingestion runs, the code-summary cache and the agent execution trace. Graph data belongs in Neo4j ([knowledge-graph.md](knowledge-graph.md)).
+**Responsibility (intended, per README):** incidents, telemetry, investigations, evidence, execution history, approvals, remediation records, audit data. **Current:** the first three, remediations and approvals, plus repository ingestion runs, the code-summary cache and the agent execution trace. Graph data belongs in Neo4j ([knowledge-graph.md](knowledge-graph.md)).
 
 ORM: SQLAlchemy 2.0 declarative (`Mapped`/`mapped_column`) in `backend/src/incidentops_api/models.py`; base in `db/base.py`. Sync engine (`psycopg` 3) in `db/session.py`.
 
@@ -11,9 +11,19 @@ erDiagram
     incidents ||--o{ telemetry_events : "incident_id (SET NULL)"
     incidents ||--o{ investigations : "incident_id (CASCADE)"
     investigations ||--o{ remediations : "investigation_id (CASCADE)"
+    remediations ||--o{ approvals : "remediation_id (CASCADE)"
+    approvals {
+        uuid id PK
+        uuid remediation_id FK "indexed"
+        string decision "10"
+        text comment "nullable"
+        string actor "100, nullable"
+        string diff_sha256 "64"
+        timestamptz created_at
+    }
     remediations {
         uuid id PK
-        uuid investigation_id FK "indexed; unique unless failed"
+        uuid investigation_id FK "indexed; unique unless failed or rejected"
         string status "20, default running"
         string branch "100"
         text workspace_path
@@ -21,6 +31,7 @@ erDiagram
         text diff "nullable"
         json test_results "nullable"
         int attempts "default 0"
+        int review_rounds "default 0"
         text pr_url "nullable"
         text error "nullable"
         int tokens_total "nullable"
@@ -128,9 +139,11 @@ erDiagram
 | `investigations.category` | `code`, `infrastructure`, `configuration`, `unknown` |
 | `investigations.report` | `function_to_change` (`file`, `function`, `symbol_id`, `verified`; only for category `code`, missing before 2026-12-12), `evidence[]` (`kind` `code`/`event`/`metric`, `note`, `symbol_id`, `file`, `line`, `event_id`, `metric`, `verified`, `value`), `suggested_actions[]`, `stop_reason` (`finished`, `token_budget`, `step_limit`) |
 | `investigations.error` | `<exception type>: <message>`, or `interrupted` after a restart |
-| `remediations.status` | `running`, `awaiting_review` (a diff whose tests passed), `failed` |
+| `remediations.status` | `running`, `awaiting_review` (a diff whose tests passed), `revising` (rejected with a comment), `approved` (being published), `pr_opened`, `rejected`, `failed` |
 | `remediations.test_results` | Last test run: `passed`, `problem`, `timed_out`, `exit_code`, `tests`, `failures`, `errors`, `skipped`, `regression_tests[]`, `fails_without_fix` (`null`: not checked), `output` (its end), `duration_ms` |
-| `remediations.error` | Which limit was reached, `<exception type>: <message>`, or `interrupted` after a restart |
+| `remediations.error` | Which limit was reached, `<exception type>: <message>`, or `interrupted` after a restart. With `awaiting_review`: why the approved fix was not published |
+| `remediations.attempts`, `tokens_total`, `cost_total`, `latency_ms` | Sums over all review rounds; `diff` and `test_results` are those of the last one |
+| `approvals.decision` | `approve`, `reject`. Rows are never changed. `diff_sha256` is the hash of the reviewed `remediations.diff`; `actor` is what the caller said |
 | `investigations.findings[]` | Only on rows from before the agent (Step 8). Objects with `type` (`missing_telemetry`, `event_summary`, `http_5xx`, `source_code_evidence`), `description`, `evidence_event_ids`, optional `evidence` |
 | `repository_ingestions.status` | `pending`, `running`, `completed`, `failed` |
 | `repository_ingestions.stats` | Counts read back from Neo4j (`repositories`, `files`, `classes`, `functions`, `contains`, `defines`, `imports`, `calls`), `shadowed_definitions`, and `expected` (the builder's counts) |
@@ -156,19 +169,12 @@ Alembic, `backend/migrations/`, linear history:
 | `34e91f73b349` | create `agent_steps`, unique (`run_type`, `run_id`, `seq`) (plan Step 7) |
 | `68c2c1ba4cb5` | `investigations`: add `category`, `confidence`, `report`, `error`, `tokens_total`, `cost_total`, `latency_ms`, `updated_at` (plan Step 8) |
 | `545df3a42b90` | create `remediations`, with a unique index on `investigation_id` where `status <> 'failed'` (plan Step 12) |
-| `3c320f11fdb2` (head) | add `incidents.handled_by` and `decided_at`; existing incidents stay undecided |
+| `3c320f11fdb2` | add `incidents.handled_by` and `decided_at`; existing incidents stay undecided |
+| `bb6aef3d851a` (head) | create `approvals`, add `remediations.review_rounds`, and let the unique index ignore `rejected` too (plan Step 13). The downgrade turns `rejected` into `failed` |
+
+The tables `checkpoints`, `checkpoint_blobs`, `checkpoint_writes` and `checkpoint_migrations` hold the state of paused agents. LangGraph's checkpointer creates and migrates them itself on first use; `migrations/env.py` hides them from autogenerate.
 
 On 2026-12-10, the local database was at head and `alembic check` reported no drift. `migrations/env.py` takes the URL from `Settings.database_url` and uses `Base.metadata` for autogenerate. How to add migrations: [coding-conventions.md](../engineering/coding-conventions.md#adding-a-model-and-migration).
-
-## Planned MVP tables
-
-Decided 2026-12-11 for [plan.md](../../plan.md). 📋 Not implemented. Exact columns are finalized in each step's migration and recorded here.
-
-| Change | Step | Purpose |
-|---|---|---|
-| `remediations`: more statuses (`revising`, `approved`, `rejected`, `pr_opened`) and `review_rounds`; `pr_url` exists and is filled | 13 | Review and pull request |
-| `approvals`: `id`, `remediation_id`, `decision` (`approve`/`reject`), `comment`, `actor`, `created_at` | 13 | Human decisions; the push service requires an `approve` row |
-| LangGraph checkpoint tables (created by the Postgres checkpointer) | 13 | Pause/resume across restarts |
 
 Evidence stays inside `investigations.report` for the MVP and references graph nodes by canonical symbol ID ([knowledge-graph.md](knowledge-graph.md#mvp-schema-decided)). A separate evidence table is deferred.
 

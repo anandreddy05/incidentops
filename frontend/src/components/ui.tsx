@@ -17,6 +17,10 @@ const TONES: Record<string, Tone> = {
   failed: "critical",
   // Remediations
   awaiting_review: "warning",
+  revising: "active",
+  approved: "active",
+  pr_opened: "good",
+  rejected: "neutral",
 };
 
 const DOTS: Record<Tone, string> = {

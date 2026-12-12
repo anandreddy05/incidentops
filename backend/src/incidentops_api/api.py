@@ -44,7 +44,11 @@ from incidentops_api.schemas.investigation import (
     StoredReport,
 )
 from incidentops_api.schemas.metrics import MetricsSummaryResponse
-from incidentops_api.schemas.remediation import RemediationResponse
+from incidentops_api.schemas.remediation import (
+    FixApproval,
+    FixRejection,
+    RemediationResponse,
+)
 from incidentops_api.schemas.repository import RepositoryIngestionResponse
 from incidentops_api.services.decision_service import decide
 from incidentops_api.services.ingestion_service import (
@@ -57,12 +61,19 @@ from incidentops_api.services.investigation_service import (
     read_report_snippets,
     run_investigation,
 )
+from incidentops_api.services.publish_service import github_config
 from incidentops_api.services.remediation_service import (
     create_remediation,
+    forget_agent,
     list_remediations,
     remediate_if_confident,
     remediation_config,
     run_remediation,
+)
+from incidentops_api.services.review_service import (
+    approve_fix,
+    publish_fix,
+    reject_fix,
 )
 from incidentops_api.services.step_recorder import (
     RUN_INVESTIGATION,
@@ -533,8 +544,8 @@ def start_remediation(
     For reports that did not pass the confidence gate, or to try again after a
     failure. Responds ``202`` with the ``running`` remediation; poll
     ``GET /remediations/{id}``. ``404`` if the investigation does not exist,
-    ``409`` if it has no code report, already has a remediation that is running
-    or awaits review, or no human approved the agents for the incident, ``503`` if the LLM, the workspace directory or
+    ``409`` if it has no code report, already has a remediation that is not
+    failed or rejected, or no human approved the agents for the incident, ``503`` if the LLM, the workspace directory or
     the test database is not configured.
     """
     try:
@@ -599,6 +610,109 @@ def get_remediation(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Remediation not found",
         )
+
+    return remediation
+
+
+@router.post(
+    "/remediations/{remediation_id}/approve",
+    response_model=RemediationResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def approve_remediation(
+    remediation_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
+    db: Annotated[Session, Depends(get_db)],
+    session_factory: Annotated[sessionmaker[Session], Depends(get_session_factory)],
+    body: FixApproval | None = None,
+) -> Remediation:
+    """Record a human's approval of the fix, then push its branch and open a pull
+    request in the background.
+
+    Responds ``202`` with the ``approved`` remediation; poll
+    ``GET /remediations/{id}`` until it is ``pr_opened``, or ``awaiting_review``
+    again with the ``error`` that stopped it. ``404`` if it does not exist,
+    ``409`` if it does not await review, ``503`` if publishing is not configured
+    (nothing is recorded then).
+    """
+    try:
+        remediation_config()
+        github_config()
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Fixes cannot be published: {exc}",
+        ) from exc
+
+    try:
+        remediation = approve_fix(db, remediation_id, body.actor if body else None)
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+
+    background_tasks.add_task(publish_fix, remediation_id, session_factory)
+
+    return remediation
+
+
+@router.post(
+    "/remediations/{remediation_id}/reject",
+    response_model=RemediationResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def reject_remediation(
+    remediation_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
+    db: Annotated[Session, Depends(get_db)],
+    session_factory: Annotated[sessionmaker[Session], Depends(get_session_factory)],
+    body: FixRejection | None = None,
+) -> Remediation:
+    """Record a human's rejection of the fix.
+
+    With a ``comment`` the agent revises it in the background (``revising``, then
+    ``awaiting_review`` or ``failed``), at most twice. Without one, or after the
+    second revision, the fix is ``rejected`` for good. ``404`` if the remediation
+    does not exist, ``409`` if it does not await review or the agents are no
+    longer approved for the incident, ``503`` if a comment is given and the LLM
+    or the coding agent is not configured (nothing is recorded then).
+    """
+    body = body or FixRejection()
+    if body.comment:
+        try:
+            get_llm()
+            remediation_config()
+        except (ValueError, ImportError) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=f"Remediation is not available: {exc}",
+            ) from exc
+
+    try:
+        remediation = reject_fix(db, remediation_id, body.comment, body.actor)
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+    except (PermissionError, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+
+    if remediation.status == "revising":
+        background_tasks.add_task(
+            run_remediation, remediation_id, session_factory, body.comment
+        )
+    else:
+        background_tasks.add_task(forget_agent, remediation_id)
 
     return remediation
 

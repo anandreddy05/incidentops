@@ -226,9 +226,11 @@ class Remediation(Base):
 
     ``running`` while the agent works in its own clone, then
     ``awaiting_review`` with a diff whose tests passed, or ``failed`` with
-    ``error``; a failed run keeps the diff and test results it got to. Nothing
-    is committed or pushed. An investigation has at most one remediation that
-    is not failed. Deleted with its investigation (``ON DELETE CASCADE``); the
+    ``error``; a failed run keeps the diff and test results it got to. The
+    review leads to ``approved`` (being published) and ``pr_opened``, to
+    ``revising`` and back to ``awaiting_review``, or to ``rejected``. Nothing
+    leaves the clone without an :class:`Approval`. An investigation has at most
+    one remediation that is not failed or rejected. Deleted with its investigation (``ON DELETE CASCADE``); the
     clone in ``workspace_path`` stays on disk.
     """
 
@@ -239,8 +241,8 @@ class Remediation(Base):
             "uq_remediations_active",
             "investigation_id",
             unique=True,
-            postgresql_where=text("status <> 'failed'"),
-            sqlite_where=text("status <> 'failed'"),
+            postgresql_where=text("status NOT IN ('failed', 'rejected')"),
+            sqlite_where=text("status NOT IN ('failed', 'rejected')"),
         ),
     )
 
@@ -271,11 +273,14 @@ class Remediation(Base):
     test_results: Mapped[dict | None] = mapped_column(
         JSON(none_as_null=True), nullable=True
     )
-    # Test runs, each on changed code.
+    # Test runs, each on changed code, over all review rounds.
     attempts: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
     )
-    # Set when the pull request is opened (plan Step 13).
+    # Revisions asked for by a human.
+    review_rounds: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
     pr_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
 
@@ -297,6 +302,39 @@ class Remediation(Base):
         DateTime(timezone=True),
         server_default=func.now(),
         onupdate=func.now(),
+        nullable=False,
+    )
+
+
+class Approval(Base):
+    """A human's decision on a proposed fix: the audit trail of the review.
+
+    Never updated. ``diff_sha256`` identifies the change that was reviewed, so
+    an approval cannot be used for a later revision. ``actor`` is what the
+    caller said; there is no login yet.
+    """
+
+    __tablename__ = "approvals"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+    remediation_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("remediations.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    # "approve" or "reject".
+    decision: Mapped[str] = mapped_column(String(10), nullable=False)
+    comment: Mapped[str | None] = mapped_column(Text, nullable=True)
+    actor: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    diff_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
         nullable=False,
     )
 

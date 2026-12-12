@@ -30,15 +30,24 @@ class RemediationContext:
         workspace: The clone.
         graph: Query service of the target repository, or ``None`` without
             Neo4j; the symbol methods then raise :class:`GraphUnavailableError`.
+        reviewed_diff: The change a human rejected, when the agent revises it.
+            The tests do not run until the change is a different one.
     """
 
-    def __init__(self, workspace: Workspace, graph: GraphQueryService | None) -> None:
+    def __init__(
+        self,
+        workspace: Workspace,
+        graph: GraphQueryService | None,
+        reviewed_diff: str | None = None,
+    ) -> None:
         self.workspace = workspace
+        # Of this run; a revision starts again at 0.
         self.attempts = 0
         # Of the last test run, whatever was written since.
         self.results: TestResults | None = None
         self._changed_since_run = False
         self._graph = graph
+        self._reviewed_diff = reviewed_diff
 
     @property
     def tests_passed(self) -> bool:
@@ -102,7 +111,8 @@ class RemediationContext:
         the last run, its results are returned again.
 
         Raises:
-            ValueError: The fix or the regression test is still missing.
+            ValueError: The fix or the regression test is still missing, or the
+                change is still the one that was rejected.
             PermissionError: No attempts are left, or files were changed in
                 another way than with :meth:`write_file`.
         """
@@ -117,6 +127,14 @@ class RemediationContext:
             raise ValueError(
                 "The regression test is missing: add a new test_*.py file next to "
                 "the existing tests with write_file"
+            )
+        if (
+            self._reviewed_diff is not None
+            and await run_in_threadpool(self.workspace.diff) == self._reviewed_diff
+        ):
+            raise ValueError(
+                "The change is still the one that was rejected: revise it with "
+                "write_file"
             )
         self.attempts += 1
         self.results = await run_in_threadpool(self.workspace.run_tests)

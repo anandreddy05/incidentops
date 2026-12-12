@@ -1,11 +1,13 @@
-"""Remediation runs: ``running → awaiting_review | failed``.
+"""Remediation runs: ``running | revising → awaiting_review | failed``.
 
 The coding agent works on an investigation's defect in its own clone of the
 target repository. It starts when a report passes the confidence gate
 (:func:`remediate_if_confident`) or when a human asks for it
 (``POST /api/v1/investigations/{id}/remediations``), and in both cases only if a
 human approved the agents for the incident. The result is a diff in the
-database; nothing is committed or pushed.
+database; nothing is committed or pushed. The agent then pauses: its state is in
+PostgreSQL, so a rejection can resume it after a restart. The review itself is in
+:mod:`incidentops_api.services.review_service`.
 """
 
 import asyncio
@@ -18,11 +20,13 @@ from pathlib import Path
 from typing import Any
 
 from fastapi.concurrency import run_in_threadpool
+from langgraph.types import Command
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from incidentops_api.agents.coding_agent import build_coding_graph, initial_message
+from incidentops_api.core.checkpoints import open_checkpointer
 from incidentops_api.core.config import BASE_DIR, get_settings
 from incidentops_api.core.llm import get_llm
 from incidentops_api.models import Investigation, Remediation
@@ -104,8 +108,8 @@ def create_remediation(db: Session, investigation_id: uuid.UUID) -> Remediation:
     Raises:
         LookupError: The investigation does not exist.
         PermissionError: No human approved the agents for the incident.
-        ValueError: It has no ``code`` report, it has a remediation that is
-            running or awaits review, or remediation is not configured.
+        ValueError: It has no ``code`` report, it has a remediation that is not
+            failed or rejected, or remediation is not configured.
     """
     investigation = db.get(Investigation, investigation_id)
     if investigation is None:
@@ -143,17 +147,29 @@ def list_remediations(db: Session, investigation_id: uuid.UUID) -> list[Remediat
 
 
 def fail_interrupted_remediations(session_factory: sessionmaker[Session]) -> int:
-    """Mark remediations left ``running`` by a previous process as failed; see
+    """Clean up after a previous process; see
     :func:`~.investigation_service.fail_interrupted_investigations`.
+
+    Remediations whose agent was working are marked failed. A fix that was being
+    published awaits review again: approving it once more is safe. Paused ones
+    are left alone.
     """
     with session_factory() as db:
-        result = db.execute(
+        failed = db.execute(
             update(Remediation)
-            .where(Remediation.status == "running")
+            .where(Remediation.status.in_(("running", "revising")))
             .values(status="failed", error=INTERRUPTED, completed_at=datetime.now(UTC))
         )
+        unpublished = db.execute(
+            update(Remediation)
+            .where(Remediation.status == "approved")
+            .values(
+                status="awaiting_review",
+                error="Publishing was interrupted; approve the fix again",
+            )
+        )
         db.commit()
-        return result.rowcount
+        return failed.rowcount + unpublished.rowcount
 
 
 def _load(
@@ -169,9 +185,12 @@ def _load(
 def _finish(
     session_factory: sessionmaker[Session],
     remediation_id: uuid.UUID,
+    elapsed_ms: int,
     **values: Any,
 ) -> None:
-    """Store a run's outcome, with the usage its recorded steps add up to."""
+    """Store a run's outcome, with the usage its recorded steps add up to. Usage
+    and latency include the earlier review rounds.
+    """
     with session_factory() as db:
         remediation = db.get(Remediation, remediation_id)
         if remediation is None:
@@ -179,6 +198,7 @@ def _finish(
         tokens, cost = run_usage(db, RUN_REMEDIATION, remediation_id)
         remediation.tokens_total = tokens
         remediation.cost_total = cost
+        remediation.latency_ms = (remediation.latency_ms or 0) + elapsed_ms
         remediation.completed_at = datetime.now(UTC)
         for key, value in values.items():
             setattr(remediation, key, value)
@@ -218,23 +238,56 @@ def _open_workspace(remediation: Remediation, report: StoredReport) -> Workspace
     return workspace
 
 
+def _reopen_workspace(remediation: Remediation) -> Workspace:
+    """The workspace as the human reviewed it; see :meth:`Workspace.reopen`."""
+    config = remediation_config()
+    settings = get_settings()
+    return Workspace.reopen(
+        Path(remediation.workspace_path),
+        remediation.base_commit,
+        remediation.diff,
+        test_database_url=config.test_database_url,
+        max_files=settings.remediation_max_files,
+        test_timeout=settings.remediation_test_timeout_seconds,
+    )
+
+
+async def forget_agent(remediation_id: uuid.UUID) -> None:
+    """Delete the agent's saved state, once nothing can resume it any more: it
+    holds every file the agent read. The trace in ``agent_steps`` stays. Never
+    raises.
+    """
+    try:
+        async with open_checkpointer() as checkpointer:
+            await checkpointer.adelete_thread(str(remediation_id))
+    except Exception:
+        logger.exception("Could not delete the agent state of %s", remediation_id)
+
+
 async def _remediate(
     remediation_id: uuid.UUID,
     session_factory: sessionmaker[Session],
+    comment: str | None,
     values: dict[str, Any],
 ) -> None:
-    """Run the agent. Fills ``values`` with the columns to store as it goes, so
-    that a run that raises keeps what it got to.
+    """Run the agent, or resume it with a reviewer's comment. Fills ``values``
+    with the columns to store as it goes, so that a run that raises keeps what it
+    got to.
     """
     remediation, investigation = await run_in_threadpool(
         _load, session_factory, remediation_id
     )
     report = StoredReport.model_validate(investigation.report)
-    workspace = await run_in_threadpool(_open_workspace, remediation, report)
-    values["base_commit"] = workspace.base_commit
+    if comment is None:
+        workspace = await run_in_threadpool(_open_workspace, remediation, report)
+        values["base_commit"] = workspace.base_commit
+    else:
+        workspace = await run_in_threadpool(_reopen_workspace, remediation)
 
     graph = await graph_queries()
-    context = RemediationContext(workspace, graph)
+    context = RemediationContext(
+        workspace, graph, reviewed_diff=None if comment is None else remediation.diff
+    )
     incident = InvestigationContext(session_factory, investigation.incident_id, graph)
     task = {
         "incident": await incident.get_incident(),
@@ -248,14 +301,25 @@ async def _remediate(
         "existing_test_files": workspace.test_files,
     }
     recorder = StepRecorder(session_factory, RUN_REMEDIATION, remediation_id)
+    config = {
+        "callbacks": [recorder],
+        "configurable": {"thread_id": str(remediation_id)},
+        # Two graph steps per LLM call, and the limits are the graph's own.
+        "recursion_limit": 100,
+    }
     try:
-        state = await build_coding_graph(context).ainvoke(
-            {"messages": [initial_message(task)]},
-            # Two graph steps per LLM call, and the limits are the graph's own.
-            config={"callbacks": [recorder], "recursion_limit": 100},
-        )
+        async with open_checkpointer() as checkpointer:
+            agent = build_coding_graph(context, checkpointer)
+            if comment is None:
+                start = {"messages": [initial_message(task)]}
+            elif (await agent.aget_state(config)).interrupts:
+                start = Command(resume=comment)
+            else:
+                raise LookupError("The agent's saved state is missing")
+            # Returns at the pause for the review, or when a limit is reached.
+            state = await agent.ainvoke(start, config)
     finally:
-        values["attempts"] = context.attempts
+        values["attempts"] = remediation.attempts + context.attempts
         if context.results:
             values["test_results"] = context.results.model_dump(mode="json")
     values["diff"] = await run_in_threadpool(workspace.diff) or None
@@ -268,9 +332,12 @@ async def _remediate(
 
 
 async def run_remediation(
-    remediation_id: uuid.UUID, session_factory: sessionmaker[Session]
+    remediation_id: uuid.UUID,
+    session_factory: sessionmaker[Session],
+    comment: str | None = None,
 ) -> None:
-    """Background task for a new (``running``) remediation.
+    """Background task for a new (``running``) remediation, or with ``comment``
+    for one that a human rejected (``revising``).
 
     Never raises: any failure, including a run longer than
     ``RUN_TIMEOUT_SECONDS``, is stored as ``failed`` with the exception type
@@ -280,18 +347,20 @@ async def run_remediation(
     values: dict[str, Any] = {}
     try:
         async with asyncio.timeout(RUN_TIMEOUT_SECONDS):
-            await _remediate(remediation_id, session_factory, values)
+            await _remediate(remediation_id, session_factory, comment, values)
     except Exception as exc:
         logger.exception("Remediation %s failed", remediation_id)
         # PostgreSQL text cannot store NUL characters.
         error = f"{type(exc).__name__}: {exc}".replace("\x00", "")
         values.update(status="failed", error=error[:MAX_ERROR_LENGTH])
 
-    values["latency_ms"] = round((time.perf_counter() - started) * 1000)
+    values["elapsed_ms"] = round((time.perf_counter() - started) * 1000)
     try:
         await run_in_threadpool(_finish, session_factory, remediation_id, **values)
     except Exception:
         logger.exception("Could not store the outcome of %s", remediation_id)
+    if values["status"] == "failed":
+        await forget_agent(remediation_id)
 
 
 def _create_if_confident(

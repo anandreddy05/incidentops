@@ -100,6 +100,12 @@ class Settings(BaseSettings):
     remediation_reasoning_effort: str = "low"
     remediation_test_timeout_seconds: int = Field(default=300, gt=0)
 
+    # Where approved fixes go (plan Step 13): the GitHub repository of the lab as
+    # ``owner/name``, and a token that may push branches and open pull requests
+    # there. Fixes cannot be approved until both are set.
+    lab_repo: str | None = None
+    github_token: SecretStr | None = None
+
     model_config = SettingsConfigDict(
         env_file=ENV_FILE,
         env_file_encoding="utf-8",

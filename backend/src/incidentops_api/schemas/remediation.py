@@ -1,13 +1,20 @@
-"""Remediations: the coding agent's result and the API response."""
+"""Remediations: the coding agent's result, the human review and the API response."""
 
 import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
-# Approval and pull request states follow in plan Step 13.
-RemediationStatus = Literal["running", "awaiting_review", "failed"]
+RemediationStatus = Literal[
+    "running",
+    "awaiting_review",
+    "revising",
+    "approved",
+    "pr_opened",
+    "rejected",
+    "failed",
+]
 
 # Why the coding agent stopped.
 RemediationStopReason = Literal[
@@ -42,11 +49,27 @@ class TestResults(BaseModel):
     duration_ms: int
 
 
+class FixApproval(BaseModel):
+    """``actor`` is what the caller says; there is no login to check it."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    actor: str | None = Field(default=None, max_length=100)
+
+
+class FixRejection(FixApproval):
+    """With a ``comment`` the agent revises the fix, without one it is dropped."""
+
+    comment: str | None = Field(default=None, max_length=4_000)
+
+
 class RemediationResponse(BaseModel):
     """A remediation and its result.
 
     ``diff`` and ``test_results`` are set once the run ended, also for a
     ``failed`` one that got that far. ``diff`` applies to ``base_commit``.
+    ``review_rounds`` counts the revisions asked for. ``error`` next to
+    ``awaiting_review`` says why an approved fix could not be published.
     """
 
     model_config = ConfigDict(from_attributes=True)
@@ -60,6 +83,7 @@ class RemediationResponse(BaseModel):
     diff: str | None
     test_results: TestResults | None
     attempts: int
+    review_rounds: int
     pr_url: str | None
     error: str | None
     tokens_total: int | None

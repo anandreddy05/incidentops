@@ -30,6 +30,7 @@ Copy `.env.example` to `.env` at the **repository root** (both Compose and `core
 | `INVESTIGATION_TOKEN_BUDGET`, `INVESTIGATION_MAX_OUTPUT_TOKENS`, `INVESTIGATION_REASONING_EFFORT` | investigation agent | Optional; defaults 60000, 8192, `low` |
 | `PROMETHEUS_URL`, `PROMETHEUS_JOB`, `REMEDIATION_MIN_CONFIDENCE` | investigation agent, confidence gate | Optional; defaults `http://localhost:9090`, `incidentops-lab-api`, 0.7. Prometheus scrapes the lab API on port 8001 |
 | `WORKSPACE_DIR`, `LAB_TEST_DATABASE_URL`, `REMEDIATION_*` | coding agent | Optional; the agent is off without the first two. See [below](#coding-agent) |
+| `LAB_REPO`, `GITHUB_TOKEN` | publishing approved fixes | Optional; fixes cannot be approved without them. See [below](#publishing-fixes) |
 | *Planned:* GitHub settings | MVP step 13 | Listed in [backend.md](../architecture/backend.md#new-settings); add each to `.env.example` in the step that introduces it |
 
 ## Commands
@@ -79,7 +80,7 @@ Both have healthchecks. Do not delete volumes or reset databases without explici
 
 A separate repository (observed at `D:/incidentops-lab`) and the initial analysis target. It runs its own Compose stack (its own PostgreSQL, Prometheus, Jaeger, Grafana). Its backend posts HTTP 5xx events to `{incidentops_url}/api/v1/events`, with `incidentops_url` defaulting to `http://127.0.0.1:8000`. So IncidentOps must be running on port 8000 to receive them; on failure the lab only logs a warning.
 
-Lab services used by the MVP: its Postgres on host port **5434** (needed by the lab's own tests, which the coding agent runs), Prometheus on **9090** (the `query_metrics` tool), Jaeger 16686 and Grafana 3000 (not used yet). GitHub remote: `incidentops-lab` on GitHub (used for PRs in plan Step 13).
+Lab services used by the MVP: its Postgres on host port **5434** (needed by the lab's own tests, which the coding agent runs), Prometheus on **9090** (the `query_metrics` tool), Jaeger 16686 and Grafana 3000 (not used yet). GitHub remote: `incidentops-lab` on GitHub (where approved fixes go as PRs).
 
 For unhandled exceptions the lab also sends `exception_type`, `exception_message` and `stack_frames` (`file`, `line`, `function`, absolute paths) — added in Step 4 with the owner's approval. Set `EVIDENCE_REPO_PATH` to the lab checkout so IncidentOps can map frames to repository-relative paths. Start the lab so that psycopg gets a selector event loop on Windows; with plain `uvicorn` every database request fails with `Psycopg cannot use the 'ProactorEventLoop'`. Planned lab change, made by its owner ([plan.md](../../plan.md)): a GitHub Actions workflow that runs the test suite on pull requests (Step 14).
 
@@ -99,7 +100,25 @@ LAB_TEST_DATABASE_URL=postgresql+psycopg://incidentops:<lab password>@localhost:
 - From then on, every confident code report of an incident that you handed to the agents starts the coding agent and costs LLM tokens.
 - It fixes the last **commit** of the lab checkout. Commit a planted bug (on a local branch) and ingest the repository again before investigating it.
 - It runs tests that the model wrote, without a sandbox ([agentic-workflows.md](../architecture/agentic-workflows.md#coding-agent)).
-- Each clone has its own `.venv`. Old directories in `WORKSPACE_DIR` can be deleted.
+- Each clone has its own `.venv`. Old directories in `WORKSPACE_DIR` can be deleted, except those of fixes that await review: a revision needs them.
+
+### Publishing fixes
+
+Approving a fix pushes a branch to GitHub and opens a pull request. It needs two more settings:
+
+```bash
+LAB_REPO=<owner>/incidentops-lab
+GITHUB_TOKEN=<token>
+```
+
+- Use a fine-grained token for the lab repository only, with *Contents: read and write* and *Pull requests: read and write*.
+- The commit the fix is based on must be on the repository's default branch on GitHub. For a demo with a planted bug, the bug has to be pushed there first; otherwise approving fails with a message and can be repeated after the push.
+- Review and decide through the API (Swagger `/docs`) until plan Step 16:
+
+```bash
+curl -X POST localhost:8000/api/v1/remediations/<id>/reject -H "Content-Type: application/json" -d '{"comment": "Also cover an empty cart."}'
+curl -X POST localhost:8000/api/v1/remediations/<id>/approve -H "Content-Type: application/json" -d '{"actor": "Sam"}'
+```
 
 ## Pitfalls
 

@@ -9,7 +9,7 @@ import importlib
 import uuid
 
 import pytest
-from agent_fakes import FakeChatModel, FakeGraph, ai
+from agent_fakes import ai
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from remediation_fakes import (
@@ -17,140 +17,25 @@ from remediation_fakes import (
     EXISTING_TEST,
     FIXED,
     NEW_TEST,
-    REGRESSION_TEST,
-    TEST_DATABASE_URL,
-    create_repository,
-    run_tests_in_process,
+    READ,
+    RUN,
+    WRITE_FIX,
+    WRITE_TEST,
+    add_investigation,
+    remediate,
     snapshot,
-    use_own_interpreter,
 )
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
 
 from incidentops_api import api
 from incidentops_api.agents import coding_agent
 from incidentops_api.core.config import BASE_DIR, get_settings
-from incidentops_api.db.base import Base
-from incidentops_api.db.dependencies import get_db, get_session_factory
 from incidentops_api.main import app
-from incidentops_api.models import Incident, Investigation, Remediation
-from incidentops_api.services import remediation_service
+from incidentops_api.models import Incident, Remediation
 from incidentops_api.services.remediation_service import (
     create_remediation,
     fail_interrupted_remediations,
     remediate_if_confident,
 )
-
-TOTAL = {
-    "kind": "Function",
-    "symbol_id": "orders:total",
-    "qualified_name": "total",
-    "file": CODE,
-    "start_line": 1,
-    "end_line": 2,
-    "signature": "def total(prices)",
-}
-
-READ = ai(calls=[("read_file", {"path": CODE})])
-WRITE_FIX = ("write_file", {"path": CODE, "content": FIXED})
-WRITE_TEST = ("write_file", {"path": NEW_TEST, "content": REGRESSION_TEST})
-RUN = ("run_tests", {})
-
-
-@pytest.fixture
-def sessions(tmp_path):
-    engine = create_engine(f"sqlite:///{tmp_path / 'test.db'}")
-    Base.metadata.create_all(bind=engine)
-    yield sessionmaker(bind=engine, autoflush=False, autocommit=False)
-    engine.dispose()
-
-
-@pytest.fixture
-def client(sessions):
-    def override_get_db():
-        with sessions() as db:
-            yield db
-
-    app.dependency_overrides[get_db] = override_get_db
-    app.dependency_overrides[get_session_factory] = lambda: sessions
-    with TestClient(app) as test_client:
-        yield test_client
-    app.dependency_overrides.clear()
-
-
-@pytest.fixture
-def repository(request, tmp_path, monkeypatch):
-    """The configured target repository, with remediation switched on."""
-    use_own_interpreter(monkeypatch)
-    if not request.node.get_closest_marker("real_test_run"):
-        run_tests_in_process(monkeypatch)
-    repository = create_repository(tmp_path / "shop")
-    settings = get_settings()
-    monkeypatch.setattr(settings, "evidence_repo_path", repository)
-    monkeypatch.setattr(settings, "workspace_dir", tmp_path / "workspaces")
-    monkeypatch.setattr(settings, "lab_test_database_url", SecretStr(TEST_DATABASE_URL))
-
-    async def graph_queries():
-        return FakeGraph(TOTAL)
-
-    monkeypatch.setattr(remediation_service, "graph_queries", graph_queries)
-    return repository
-
-
-@pytest.fixture
-def script_llm(monkeypatch):
-    def script(*replies):
-        model = FakeChatModel(messages=iter(replies))
-        for module in (api, coding_agent, remediation_service):
-            monkeypatch.setattr(module, "get_llm", lambda: model)
-        return model
-
-    return script
-
-
-@pytest.fixture
-def investigation_id(sessions):
-    return add_investigation(sessions)
-
-
-def add_investigation(sessions, **changes):
-    values = {
-        "status": "completed",
-        "category": "code",
-        "confidence": 0.9,
-        "root_cause": "total() adds 1.",
-        "report": {
-            "function_to_change": {
-                "file": CODE,
-                "function": "total",
-                "symbol_id": "orders:total",
-                "verified": True,
-            },
-            "evidence": [],
-            "suggested_actions": ["Remove the + 1."],
-            "stop_reason": "finished",
-        },
-        "findings": [],
-        **changes,
-    }
-    with sessions() as db:
-        incident = Incident(title="Wrong total", handled_by="agents")
-        db.add(incident)
-        db.flush()
-        investigation = Investigation(incident_id=incident.id, **values)
-        db.add(investigation)
-        db.commit()
-        return investigation.id
-
-
-def remediate(client, investigation_id):
-    """Start a remediation and return it finished: ``TestClient`` runs
-    background tasks before it returns.
-    """
-    started = client.post(f"/api/v1/investigations/{investigation_id}/remediations")
-    assert started.status_code == 202, started.text
-    assert started.json()["status"] == "running"
-    return client.get(f"/api/v1/remediations/{started.json()['id']}").json()
 
 
 @pytest.mark.real_test_run

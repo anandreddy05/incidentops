@@ -15,6 +15,8 @@ backend/src/incidentops_api/
 │   ├── investigation_context.py  # what the agent may read; caps, evidence check
 │   ├── remediation_service.py    # background coding agent run: gate, create, run, store diff
 │   ├── remediation_context.py    # what the coding agent can do; number of test runs
+│   ├── review_service.py         # human approval or rejection of a fix
+│   ├── publish_service.py        # approved fix → branch and pull request on GitHub
 │   ├── workspace.py              # its clone: file rules, test runs, diff
 │   ├── metrics_service.py        # Prometheus metrics of the target service
 │   ├── telemetry_service.py      # stack-frame normalization, incident fingerprint
@@ -59,6 +61,8 @@ All under `/api/v1` except health. Defined in `api.py` and `main.py`.
 | GET | `/investigations/{investigation_id}/remediations` | List remediations, newest first. 404 if unknown |
 | GET | `/remediations/{remediation_id}` | Status, branch, base commit, diff, test results, attempts, error, tokens, cost, latency. 404 if unknown |
 | GET | `/remediations/{remediation_id}/steps` | Coding agent trace. 404 if unknown |
+| POST | `/remediations/{remediation_id}/approve` | 202: record the approval (optional `actor`), push the branch and open a pull request in the background. 404 if unknown, 409 if it does not await review, 503 if `LAB_REPO` or `GITHUB_TOKEN` is not configured |
+| POST | `/remediations/{remediation_id}/reject` | 202: record the rejection (optional `comment`, `actor`). With a comment the agent revises the fix, at most twice; without one the fix is dropped. 404 if unknown, 409 if it does not await review or the agents are no longer approved, 503 if a comment is given and the coding agent is not configured |
 | GET | `/metrics/summary` | Investigations by status and category; tokens, cost and latency (p50, p95) of the agent runs that ended. Cost is `null` when no run was priced |
 | POST | `/repositories/ingest` | 202: analyze the target repository (`EVIDENCE_REPO_PATH`, never a request parameter) and replace its Neo4j subgraph in the background. 503 if the path is not configured or Neo4j is unavailable |
 | GET | `/repositories/ingestions/{ingestion_id}` | Ingestion status (`pending`/`running`/`completed`/`failed`), `commit_sha`, `stats` (counts read back from Neo4j, the builder's `expected` counts, and `summaries`: counts, LLM calls, tokens, cost), `error` |
@@ -110,7 +114,7 @@ Order is kept: outermost first, so the last normalized frame is the innermost re
 
 - A human can take an incident back at any time. A running agent finishes, but the coding agent does not start after it.
 - The last decision is stored (`handled_by`, `decided_at`), without a history and without a name, because there is no login (B13).
-- This is not the approval of a diff. Pushing a branch needs its own recorded approval (plan Step 13).
+- This is not the approval of a diff. Pushing a branch needs its own recorded approval ([below](#review-of-a-fix)).
 
 ### Investigation run
 
@@ -120,7 +124,11 @@ At startup, `fail_interrupted_investigations` marks investigations left `running
 
 ### Remediation run
 
-Plan Step 12 (`services/remediation_service.py`). `run_remediation` runs as a background task, started by the endpoint or by `remediate_if_confident`, which follows every investigation run. It clones the target repository and installs its dependencies, runs the coding agent with a `StepRecorder` and stores the diff and test results ([agentic-workflows.md](agentic-workflows.md#coding-agent)). Like an investigation it never raises, and `fail_interrupted_remediations` marks runs cut off by a restart as `failed` with `interrupted`.
+Plan Step 12 (`services/remediation_service.py`). `run_remediation` runs as a background task, started by the endpoint or by `remediate_if_confident`, which follows every investigation run. It clones the target repository and installs its dependencies, runs the coding agent with a `StepRecorder` and stores the diff and test results ([agentic-workflows.md](agentic-workflows.md#coding-agent)). Like an investigation it never raises, and `fail_interrupted_remediations` marks runs cut off by a restart as `failed` with `interrupted`. Fixes that await review are paused, not interrupted, and stay as they are.
+
+### Review of a fix
+
+Plan Step 13. `approve_fix` and `reject_fix` (`services/review_service.py`) lock the row, check that it is `awaiting_review`, and commit the `approvals` row together with the new status. The background task is then `publish_fix`, or `run_remediation` with the reviewer's comment, which resumes the agent from its checkpoint. A publication cut off by a restart puts the fix back to `awaiting_review`. Rules and reasons: [agentic-workflows.md](agentic-workflows.md#human-approval).
 
 ### Repository ingestion
 
@@ -140,14 +148,7 @@ Settings are read at import time in `main.py` and `db/session.py` (engine is cre
 
 ## Planned MVP additions
 
-Decided 2026-12-11 for [plan.md](../../plan.md). 📋 Not implemented.
-
-### Endpoints
-
-| Method | Path | Step | Purpose |
-|---|---|---|---|
-| POST | `/remediations/{id}/approve` | 13 | Record approval, resume, push branch and open PR |
-| POST | `/remediations/{id}/reject` | 13 | Record rejection with comment, resume to revise |
+Decided 2026-12-11 for [plan.md](../../plan.md). All endpoints and settings up to Step 13 are implemented.
 
 ### New settings
 
@@ -160,7 +161,7 @@ Decided 2026-12-11 for [plan.md](../../plan.md). 📋 Not implemented.
 | `REMEDIATION_MIN_CONFIDENCE` (default 0.7) | 9 ✅ | Confidence gate |
 | `WORKSPACE_DIR`, `LAB_TEST_DATABASE_URL` | 12 ✅ | Where remediation clones live (outside both repositories), and the database of the lab's tests. No default; the coding agent is off until both are set |
 | `REMEDIATION_MAX_FILES` (default 5), `REMEDIATION_TOKEN_BUDGET` (250,000), `REMEDIATION_MAX_OUTPUT_TOKENS` (16,384), `REMEDIATION_REASONING_EFFORT` (`low`), `REMEDIATION_TEST_TIMEOUT_SECONDS` (300) | 12 ✅ | Coding agent limits |
-| `GITHUB_TOKEN`, `LAB_REPO` | 13 | Push and open PRs (`owner/name`) |
+| `GITHUB_TOKEN`, `LAB_REPO` | 13 ✅ | Push fixes and open PRs on GitHub (`owner/name`). No default; fixes cannot be approved until both are set |
 
 `EVIDENCE_REPO_PATH` stays the path of the target repository for analysis.
 
