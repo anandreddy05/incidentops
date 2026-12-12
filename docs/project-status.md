@@ -31,6 +31,7 @@ IncidentOps is an early-stage backend. Measured against the README vision it is 
 | Investigation agent (Step 8): background run with token budget, 7 read-only graph-backed tools, structured report with checked evidence, failure and restart handling, `GET /api/v1/investigations/{id}` | 30 tests with a fake LLM (2026-12-12). Live on Sarvam: right file and function on both bugs planted in a lab clone, 21,000 and 30,000 tokens, about 5 s each; budget cutoff and recovery from a killed API checked ([plan.md](../plan.md) Step 8) |
 | Not-code branch (Step 9): `query_metrics` over the lab Prometheus, metric evidence with stored values, confidence gate (`completed` or `needs_review`) | 23 new tests (2026-12-12). Live on Sarvam with a temporary lab, one run each: stopped database → `infrastructure`, wrong password → `configuration`, both `needs_review`; planted bug → `code`, `completed` ([plan.md](../plan.md) Step 9) |
 | Evals (Step 10): 9 scenarios with recorded telemetry, `python -m evals.run`, naive baseline, scorecard, results in `backend/evals/results/` | `test_evals.py` (18, two against the live Neo4j) and, at the current report format, 54 live investigations, none failed (2026-12-12, [plan.md](../plan.md) Step 10) |
+| Human decision per incident before any agent starts; regression test must fail without the fix; decision and fix in the dashboard | `test_decisions.py` (5), new cases in `test_remediations.py` and `test_workspace.py`. Live in Edge on Sarvam, 2026-12-12, one run each: `cart-missing-return` → code, fix with passing tests 97 s after the click; `database-down` → infrastructure, no coding agent ([plan.md](../plan.md) Step 12) |
 | Dashboard (Step 11): incidents, investigations with live step timeline and code snippets, metrics; `GET /investigations/{id}/snippets`, `GET /metrics/summary` | `test_dashboard_api.py` (7). Verified in Edge on 2026-12-12 with a live Sarvam run on a planted bug: from error to metrics page in 24 s ([plan.md](../plan.md) Step 11) |
 | Coding agent (Step 12): workspace clone, 5 tools, guardrails in code, at most 3 test runs, diff and test results, `remediations` API | `test_workspace.py` (28) and `test_remediations.py` (27). Live on Sarvam on 2026-12-12: a correct minimal fix with passing tests for each of 4 planted bugs, 51,137 to 197,688 tokens, 38 to 124 s; one earlier run failed on a smaller budget; lab checkout unchanged by hash ([plan.md](../plan.md) Step 12). Single runs, not an eval |
 | PostgreSQL schema and migrations | `alembic current` at head `8673899e0321`, and `alembic check` found no drift (2026-12-10) |
@@ -48,7 +49,7 @@ IncidentOps is an early-stage backend. Measured against the README vision it is 
 
 - **Repository analysis:** runs end to end with cross-file resolution and is persisted to Neo4j by ingestion. Extracts docstrings, signatures, decorators, routes and source hashes; adds summaries. New summaries are saved only when the run's summary phase ends, so an interrupted run regenerates them. An ingestion interrupted by a restart stays `running` (no startup cleanup yet). Route paths lack `include_router` prefixes (`/api/v1`). Calls on instances (`obj.method()`) are not resolved (no type inference).
 - **Investigation quality:** see [Eval results](#eval-results). The confidence is not calibrated: every wrong root cause in the evals had 0.95 or more and passed the gate. The function to fix is in `function_to_change`; the first code evidence is often the crash site instead. The model sometimes mistypes the event ID or metric it cites (marked `verified: false`). A simple code bug took 68,514 tokens in one run, slightly over the budget of 60,000 because the report call comes on top.
-- **Coding agent:** the model's tests run without an operating-system sandbox. The backend does not check that the regression test fails without the fix (it did in the 4 live runs, checked by hand). Workspaces are never deleted. Not visible in the dashboard (Step 16).
+- **Coding agent:** the model's tests run without an operating-system sandbox. The backend checks that the regression test fails without the fix, not that it repeats the incident. Workspaces are never deleted. The dashboard shows the fix but has no approval of it yet (Steps 13 and 16).
 - **Incident grouping:** different database failures on one route share the exception type `sqlalchemy.exc.OperationalError`, so a stopped database and a wrong password join the same open incident.
 - **Telemetry:** HTTP 5xx events, with exception type, message and stack frames for unhandled exceptions. 5xx responses returned without an exception (for example `HTTPException(500)`) carry no frames. No traces or logs; metrics are read from Prometheus during an investigation only.
 
@@ -86,11 +87,11 @@ Nothing at the moment.
 | Check | Date | Result |
 |---|---|---|
 | `uv run pytest` (full, Neo4j and Postgres unreachable; before Step 12) | 2026-12-12 | **280 passed, 9 skipped** (2 `live`, 7 `neo4j`) in ~30 s |
-| `uv run pytest` (full, Neo4j running) | 2026-12-12 | **342 passed, 2 skipped** (`live`) |
+| `uv run pytest` (full, Neo4j running) | 2026-12-12 | **352 passed, 2 skipped** (`live`) |
 | `uv run ruff check src tests evals` | 2026-12-12 | **Clean** |
 | `uv run ruff format --check src tests evals` | 2026-12-12 | **Clean** |
 | Frontend: `npm run lint`, `typecheck`, `build` | 2026-12-12 | **Clean** |
-| `alembic check` | 2026-12-12 | No drift, at head `545df3a42b90` |
+| `alembic check` | 2026-12-12 | No drift, at head `3c320f11fdb2` |
 | Live LLM call (`pytest tests/test_llm.py --live`) | 2026-12-11 | **2 passed** against `sarvam-105b` |
 | `uvicorn` server start | 2026-12-11 | Started with Neo4j up (`/health` → `healthy`) and unreachable (`/health` → `degraded`, 200) |
 

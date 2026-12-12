@@ -50,8 +50,9 @@ def build_remediation_tools(context: RemediationContext) -> list[BaseTool]:
 
     @tool(RUN_TESTS)
     async def run_tests() -> dict[str, Any]:
-        """Run the whole test suite, including your new test file. The number of
-        runs is limited, so write the fix and the regression test first.
+        """Run the whole test suite, including your new test file, and then your
+        new tests without your fix, where they must fail. The number of runs is
+        limited, so write the fix and the regression test first.
         """
         results = await context.run_tests()
         return {

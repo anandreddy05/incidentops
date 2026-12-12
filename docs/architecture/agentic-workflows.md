@@ -164,13 +164,14 @@ flowchart LR
 - Existing test files, including `conftest.py`, cannot be changed. New files in the tests must be named `test_*.py`.
 - `run_tests` refuses to run before there are both a fix and a new test file. At most 3 runs; without a change since the last run its result is returned again.
 - The tests passed only if pytest succeeds **and** every new test file has a test that ran and passed, read from pytest's JUnit report. A skipped or never collected regression test does not count.
+- **The regression test must fail without the fix** (2026-12-12). After a passing suite the backend puts the changed code files back to `base_commit`, runs only the new test files, and restores the fix. Each new test file needs a test that passes with the fix and fails without it; otherwise the run counts as failed and the agent gets the reason. A file that cannot be imported without the fix does not count, because a test of any new helper would "fail" that way. Both runs are one attempt. This proves that the test depends on the fix, not that it repeats the incident; a human still has to read it.
 - Git is asked which files changed. Anything not written through `write_file`, for example by a test, fails the run.
 - `REMEDIATION_TEST_TIMEOUT_SECONDS` (300) per test run, after which the whole process tree is killed; `REMEDIATION_TOKEN_BUDGET` (250,000, checked like the investigation budget); 30 LLM calls; one hour in all.
 - The test database must have `test` in its name, because the lab's suite deletes its data. Test runs of all remediations take turns on it.
 
 **No sandbox.** `run_tests` executes code the model wrote, with the rights of the API process: it can reach the network and read or change files outside the workspace. The commands get a minimal environment without IncidentOps' keys and database URL, but a test could still read them from `.env`. Acceptable for a local demo on an own repository; run the tests in a container before using this on anything else.
 
-**Result.** `remediations` stores the diff against `base_commit`, the last test results, the number of test runs and the usage. A failed run keeps the diff and results it got to. The backend runs the tests itself if the model stops without a passing run, so the status never rests on the model's word. That the regression test fails without the fix is asked for in the prompt but not checked.
+**Result.** `remediations` stores the diff against `base_commit`, the last test results, the number of test runs and the usage. A failed run keeps the diff and results it got to. The backend runs the tests itself if the model stops without a passing run, so the status never rests on the model's word.
 
 **Decisions from the live runs:**
 

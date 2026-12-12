@@ -19,8 +19,10 @@ class TestResults(BaseModel):
     """Outcome of one run of the target repository's test suite.
 
     ``passed`` means that the whole suite passed and that every new test file
-    had at least one test that ran and passed. ``output`` is the end of
-    pytest's output.
+    has a test that passes with the fix and fails without it.
+    ``fails_without_fix`` is ``None`` if that was not checked: the suite did not
+    pass, or the run is from before the check existed. ``output`` is the end of
+    pytest's output, of the run without the fix if that one was the problem.
     """
 
     # Keeps pytest from collecting this class.
@@ -34,6 +36,7 @@ class TestResults(BaseModel):
     errors: int = 0
     skipped: int = 0
     regression_tests: list[str]
+    fails_without_fix: bool | None = None
     problem: str | None = None
     output: str
     duration_ms: int

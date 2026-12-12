@@ -35,6 +35,12 @@ export function formatPercent(share: number): string {
   return `${Math.round(share * 100)}%`;
 }
 
+/** Who works on an incident, as decided by a human. */
+export function formatHandler(handler: "human" | "agents" | null): string {
+  if (handler === null) return "Nobody yet";
+  return handler === "human" ? "A person" : "The agents";
+}
+
 /** "needs_review" → "Needs review" */
 export function humanize(value: string): string {
   const text = value.replaceAll("_", " ");

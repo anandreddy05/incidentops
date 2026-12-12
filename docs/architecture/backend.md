@@ -46,15 +46,16 @@ All under `/api/v1` except health. Defined in `api.py` and `main.py`.
 | GET | `/incidents` | List; filters `status_filter`, `severity`, `service` (filters `Incident.source`), `limit` ≤ 100, `offset` |
 | GET | `/incidents/{incident_id}` | Get one |
 | PATCH | `/incidents/{incident_id}` | Update `status` only (`open`/`investigating`/`resolved`/`closed`) |
+| POST | `/incidents/{incident_id}/decision` | Human decision, body `{"handled_by": "human" \| "agents"}`. `agents` approves the investigation agent and the coding agent after it; starts nothing itself. 404 if unknown, 409 if resolved or closed |
 | POST | `/events` | Ingest telemetry event; may create/attach an incident |
 | GET | `/incidents/{incident_id}/events` | Events linked to an incident |
 | POST | `/incidents/{incident_id}/investigations` | Create a `pending` investigation |
 | GET | `/incidents/{incident_id}/investigations` | List investigations |
 | GET | `/investigations/{investigation_id}` | Status, report (category, root cause, function to change, confidence, evidence, suggested actions), error, tokens, cost, latency. 404 if unknown |
-| POST | `/investigations/{investigation_id}/run` | 202: start the investigation agent in the background, and after it the coding agent if the report passes the confidence gate and remediation is configured. 404 if unknown, 409 if not `pending`, 503 if no LLM is configured (the investigation stays `pending`) |
+| POST | `/investigations/{investigation_id}/run` | 202: start the investigation agent in the background, and after it the coding agent if the report passes the confidence gate and remediation is configured. 404 if unknown, 409 if not `pending` or if no human approved the agents for the incident, 503 if no LLM is configured (the investigation stays `pending`) |
 | GET | `/investigations/{investigation_id}/steps` | Trace: LLM and tool calls in start order, with tokens, cost, latency and error. 404 if unknown |
 | GET | `/investigations/{investigation_id}/snippets` | Source of the report's function to change and verified code evidence, read from the checkout as it is now. Takes no path or symbol parameter. Symbols that are gone are left out. 404 if unknown, 503 if code has to be read and Neo4j is unavailable |
-| POST | `/investigations/{investigation_id}/remediations` | 202: start the coding agent on a `code` report, also one below the confidence gate. 404 if unknown, 409 without a `code` report or if a remediation is running or awaits review, 503 if the LLM, `WORKSPACE_DIR` or `LAB_TEST_DATABASE_URL` is not configured |
+| POST | `/investigations/{investigation_id}/remediations` | 202: start the coding agent on a `code` report, also one below the confidence gate. 404 if unknown, 409 without a `code` report or human approval of the agents, or if a remediation is running or awaits review, 503 if the LLM, `WORKSPACE_DIR` or `LAB_TEST_DATABASE_URL` is not configured |
 | GET | `/investigations/{investigation_id}/remediations` | List remediations, newest first. 404 if unknown |
 | GET | `/remediations/{remediation_id}` | Status, branch, base commit, diff, test results, attempts, error, tokens, cost, latency. 404 if unknown |
 | GET | `/remediations/{remediation_id}/steps` | Coding agent trace. 404 if unknown |
@@ -102,6 +103,14 @@ Decided in plan Step 4 (`services/telemetry_service.py`). Frames arrive with the
 Order is kept: outermost first, so the last normalized frame is the innermost repository frame. The result is stored as `attributes.normalized_stack_frames` next to the untouched raw `stack_frames`. The incident description omits the raw frames.
 
 **Fingerprint:** `exception_type` is appended to the key only when present, so different errors on one route become different incidents, while events without exception data keep their previous key (existing open incidents keep grouping).
+
+### Human decision
+
+`services/decision_service.py`, added 2026-12-12. An incident from telemetry starts nothing: it waits with `handled_by` `NULL` until a human chooses. `human` means that a person fixes it (a known error). `agents` is the approval for **both** agents: the investigation classifies the incident, and a confident code report goes on to the coding agent without another question. The services call `require_approval` before an agent starts (`claim_investigation`, `create_remediation`), so the API enforces it and not only the dashboard. It also refuses resolved and closed incidents.
+
+- A human can take an incident back at any time. A running agent finishes, but the coding agent does not start after it.
+- The last decision is stored (`handled_by`, `decided_at`), without a history and without a name, because there is no login (B13).
+- This is not the approval of a diff. Pushing a branch needs its own recorded approval (plan Step 13).
 
 ### Investigation run
 

@@ -79,6 +79,8 @@ erDiagram
         string source "100, default unknown"
         string fingerprint "64, indexed"
         int event_count "default 1"
+        string handled_by "10, nullable: human, agents"
+        timestamptz decided_at "nullable"
         timestamptz created_at
         timestamptz updated_at
     }
@@ -120,13 +122,14 @@ erDiagram
 | Field | Values used in code |
 |---|---|
 | `incidents.status` | `open`, `investigating`, `resolved`, `closed` (only PATCH validates these) |
+| `incidents.handled_by` | `NULL` (nobody decided), `human`, `agents` (approval for both agents, [backend.md](backend.md#human-decision)). `decided_at` is the time of the last decision |
 | `incidents.severity` | Free string; ingestion uses `high` |
 | `investigations.status` | `pending`, `running`, `completed` (passed the confidence gate, since Step 9), `needs_review` (a report that did not), `failed` (response schema `Literal`) |
 | `investigations.category` | `code`, `infrastructure`, `configuration`, `unknown` |
 | `investigations.report` | `function_to_change` (`file`, `function`, `symbol_id`, `verified`; only for category `code`, missing before 2026-12-12), `evidence[]` (`kind` `code`/`event`/`metric`, `note`, `symbol_id`, `file`, `line`, `event_id`, `metric`, `verified`, `value`), `suggested_actions[]`, `stop_reason` (`finished`, `token_budget`, `step_limit`) |
 | `investigations.error` | `<exception type>: <message>`, or `interrupted` after a restart |
 | `remediations.status` | `running`, `awaiting_review` (a diff whose tests passed), `failed` |
-| `remediations.test_results` | Last test run: `passed`, `problem`, `timed_out`, `exit_code`, `tests`, `failures`, `errors`, `skipped`, `regression_tests[]`, `output` (its end), `duration_ms` |
+| `remediations.test_results` | Last test run: `passed`, `problem`, `timed_out`, `exit_code`, `tests`, `failures`, `errors`, `skipped`, `regression_tests[]`, `fails_without_fix` (`null`: not checked), `output` (its end), `duration_ms` |
 | `remediations.error` | Which limit was reached, `<exception type>: <message>`, or `interrupted` after a restart |
 | `investigations.findings[]` | Only on rows from before the agent (Step 8). Objects with `type` (`missing_telemetry`, `event_summary`, `http_5xx`, `source_code_evidence`), `description`, `evidence_event_ids`, optional `evidence` |
 | `repository_ingestions.status` | `pending`, `running`, `completed`, `failed` |
@@ -152,7 +155,8 @@ Alembic, `backend/migrations/`, linear history:
 | `c2ca56f3650b` | create `code_summaries`, unique (`kind`, `source_hash`) (plan Step 6) |
 | `34e91f73b349` | create `agent_steps`, unique (`run_type`, `run_id`, `seq`) (plan Step 7) |
 | `68c2c1ba4cb5` | `investigations`: add `category`, `confidence`, `report`, `error`, `tokens_total`, `cost_total`, `latency_ms`, `updated_at` (plan Step 8) |
-| `545df3a42b90` (head) | create `remediations`, with a unique index on `investigation_id` where `status <> 'failed'` (plan Step 12) |
+| `545df3a42b90` | create `remediations`, with a unique index on `investigation_id` where `status <> 'failed'` (plan Step 12) |
+| `3c320f11fdb2` (head) | add `incidents.handled_by` and `decided_at`; existing incidents stay undecided |
 
 On 2026-12-10, the local database was at head and `alembic check` reported no drift. `migrations/env.py` takes the URL from `Settings.database_url` and uses `Base.metadata` for autogenerate. How to add migrations: [coding-conventions.md](../engineering/coding-conventions.md#adding-a-model-and-migration).
 

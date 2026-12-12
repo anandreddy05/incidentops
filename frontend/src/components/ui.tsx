@@ -15,6 +15,8 @@ const TONES: Record<string, Tone> = {
   completed: "good",
   needs_review: "warning",
   failed: "critical",
+  // Remediations
+  awaiting_review: "warning",
 };
 
 const DOTS: Record<Tone, string> = {
@@ -88,17 +90,19 @@ export function Button({
   children,
   onClick,
   disabled,
+  secondary,
 }: {
   children: ReactNode;
   onClick: () => void;
   disabled?: boolean;
+  secondary?: boolean;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className="cursor-pointer rounded-md border border-ink bg-ink px-4 py-1.5 text-sm font-medium text-surface hover:opacity-85 disabled:cursor-default disabled:opacity-40"
+      className={`cursor-pointer rounded-md border border-ink px-4 py-1.5 text-sm font-medium hover:opacity-85 disabled:cursor-default disabled:opacity-40 ${secondary ? "bg-surface text-ink" : "bg-ink text-surface"}`}
     >
       {children}
     </button>

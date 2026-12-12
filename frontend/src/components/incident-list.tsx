@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { INCIDENT_STATUSES, type Incident } from "@/lib/api";
-import { formatTime, humanize } from "@/lib/format";
+import { INCIDENT_STATUSES, needsDecision, type Incident } from "@/lib/api";
+import { formatHandler, formatTime, humanize } from "@/lib/format";
 import { useApi } from "@/lib/use-api";
 import { ErrorNote, Muted, StatusBadge } from "./ui";
 
@@ -63,7 +63,7 @@ export function IncidentList() {
           <table className="w-full text-left text-sm">
             <thead className="text-muted">
               <tr>
-                {["Incident", "Severity", "Status", "Events", "Created"].map(
+                {["Incident", "Severity", "Status", "Handled by", "Events", "Created"].map(
                   (heading) => (
                     <th key={heading} className="px-4 py-2.5 font-normal">
                       {heading}
@@ -86,6 +86,15 @@ export function IncidentList() {
                   <td className="px-4 py-3">{humanize(incident.severity)}</td>
                   <td className="px-4 py-3">
                     <StatusBadge status={incident.status} />
+                  </td>
+                  <td className="px-4 py-3 whitespace-nowrap">
+                    {needsDecision(incident) ? (
+                      <strong className="font-medium">Needs your decision</strong>
+                    ) : incident.handled_by ? (
+                      formatHandler(incident.handled_by)
+                    ) : (
+                      "–"
+                    )}
                   </td>
                   <td className="px-4 py-3 tabular-nums">{incident.event_count}</td>
                   <td className="px-4 py-3 whitespace-nowrap">

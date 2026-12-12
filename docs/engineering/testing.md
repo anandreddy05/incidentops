@@ -34,8 +34,9 @@ uv run python -m evals.run             # evals; live LLM, costs money (see below
 | `test_investigation_context.py` | 15 | no | what the tools can read: incident scope, size caps, metrics at the time of the incident, evidence checks |
 | `test_evals.py` | 18 | 2 `neo4j` tests | eval harness: scenarios, patched clone, scoring, naive tools, a full run with a fake LLM |
 | `test_dashboard_api.py` | 7 | no | `GET /investigations/{id}/snippets` (only verified symbols, missing code, no Neo4j) and `GET /metrics/summary` |
-| `test_workspace.py` | 28 | no (git) | The coding agent's clone: paths, test files, file limit, blank lines, diff, real pytest runs, timeout, environment |
-| `test_remediations.py` | 27 | no (git) | Remediation API and coding agent with a scripted model: retries, limits, guardrail errors, confidence gate, configuration, startup cleanup |
+| `test_workspace.py` | 30 | no (git) | The coding agent's clone: paths, test files, file limit, blank lines, diff, real pytest runs, timeout, environment |
+| `test_decisions.py` | 5 | no | Human decision on an incident: no agent starts without it, taking over, finished incidents |
+| `test_remediations.py` | 30 | no (git) | Remediation API and coding agent with a scripted model: retries, limits, guardrail errors, confidence gate, configuration, startup cleanup |
 | `test_health.py` | 4 | no | `/health` healthy / degraded / unhealthy, startup without Neo4j |
 | `test_step_recorder.py` | 13 | no | `StepRecorder` on runs of a minimal agent graph with a fake chat model: rows, errors, parallel tools, resumed runs; `GET /investigations/{id}/steps` |
 | `test_llm.py` | 5 | 2 `live` tests call the LLM provider | Live: tool call round trip, structured output, `usage_metadata`. Offline: `compute_cost`, unknown provider |

@@ -3,8 +3,9 @@
 The coding agent works on an investigation's defect in its own clone of the
 target repository. It starts when a report passes the confidence gate
 (:func:`remediate_if_confident`) or when a human asks for it
-(``POST /api/v1/investigations/{id}/remediations``). The result is a diff in
-the database; nothing is committed or pushed.
+(``POST /api/v1/investigations/{id}/remediations``), and in both cases only if a
+human approved the agents for the incident. The result is a diff in the
+database; nothing is committed or pushed.
 """
 
 import asyncio
@@ -27,6 +28,7 @@ from incidentops_api.core.llm import get_llm
 from incidentops_api.models import Investigation, Remediation
 from incidentops_api.schemas.investigation import StoredReport
 from incidentops_api.schemas.remediation import RemediationStopReason
+from incidentops_api.services.decision_service import require_approval
 from incidentops_api.services.investigation_context import InvestigationContext
 from incidentops_api.services.investigation_service import (
     INTERRUPTED,
@@ -101,12 +103,14 @@ def create_remediation(db: Session, investigation_id: uuid.UUID) -> Remediation:
 
     Raises:
         LookupError: The investigation does not exist.
+        PermissionError: No human approved the agents for the incident.
         ValueError: It has no ``code`` report, it has a remediation that is
             running or awaits review, or remediation is not configured.
     """
     investigation = db.get(Investigation, investigation_id)
     if investigation is None:
         raise LookupError("Investigation not found")
+    require_approval(db, investigation.incident_id)
     if investigation.report is None or investigation.category != "code":
         raise ValueError("Only investigations that report a code defect can be fixed")
     remediation_id = uuid.uuid4()
@@ -293,8 +297,8 @@ async def run_remediation(
 def _create_if_confident(
     investigation_id: uuid.UUID, session_factory: sessionmaker[Session]
 ) -> uuid.UUID | None:
-    """A new remediation's ID, if the report passes the gate and remediation is
-    configured.
+    """A new remediation's ID, if the report passes the gate, the agents are
+    still approved and remediation is configured.
     """
     with session_factory() as db:
         investigation = db.get(Investigation, investigation_id)
@@ -306,9 +310,11 @@ def _create_if_confident(
         ):
             return None
         try:
+            # The human may have taken over during the investigation.
+            require_approval(db, investigation.incident_id)
             remediation_config()
             get_llm()
-        except (ValueError, ImportError) as exc:
+        except (PermissionError, ValueError, ImportError) as exc:
             logger.info("No automatic remediation: %s", exc)
             return None
         return create_remediation(db, investigation_id).id

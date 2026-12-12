@@ -99,6 +99,10 @@ def create_investigation(client):
     )
     assert event.status_code == 201
     incident_id = client.get("/api/v1/incidents").json()[0]["id"]
+    decided = client.post(
+        f"/api/v1/incidents/{incident_id}/decision", json={"handled_by": "agents"}
+    )
+    assert decided.status_code == 200
     created = client.post(f"/api/v1/incidents/{incident_id}/investigations")
     assert created.status_code == 201
     assert created.json()["status"] == "pending"

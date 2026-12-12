@@ -6,16 +6,19 @@ import { useState } from "react";
 import {
   errorText,
   INCIDENT_STATUSES,
+  isFinished,
   post,
-  request,
+  send,
+  type Handler,
   type Incident,
   type Investigation,
   type TelemetryEvent,
 } from "@/lib/api";
-import { formatPercent, formatTime, humanize } from "@/lib/format";
+import { formatHandler, formatPercent, formatTime, humanize } from "@/lib/format";
 import { useApi } from "@/lib/use-api";
+import { DecisionCard } from "./decision";
 import { StackTrace } from "./stack-trace";
-import { Button, Card, ErrorNote, Fact, Muted, StatusBadge } from "./ui";
+import { Card, ErrorNote, Fact, Muted, StatusBadge } from "./ui";
 
 const POLL_MS = 5_000;
 const EVENTS_SHOWN = 20;
@@ -121,8 +124,16 @@ export function IncidentView({ id }: { id: string }) {
     }
   }
 
+  async function decide(handler: Handler) {
+    await send<Incident>("POST", `/incidents/${id}/decision`, {
+      handled_by: handler,
+    });
+    incident.reload();
+  }
+
   const investigate = () =>
     act(async () => {
+      await decide("agents");
       // One that could not be started earlier (no LLM configured) is reused.
       const waiting = investigations.data?.find(({ status }) => status === "pending");
       const { id: investigationId } =
@@ -138,11 +149,7 @@ export function IncidentView({ id }: { id: string }) {
 
   const changeStatus = (status: string) =>
     act(async () => {
-      await request<Incident>(`/incidents/${id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status }),
-      });
+      await send<Incident>("PATCH", `/incidents/${id}`, { status });
       incident.reload();
     });
 
@@ -155,24 +162,14 @@ export function IncidentView({ id }: { id: string }) {
     );
   }
 
-  const running = investigations.data?.some(({ status }) => status === "running");
+  const running = !!investigations.data?.some(({ status }) => status === "running");
   // Incidents made by hand have a description of their own; the others repeat
   // their newest event there.
   const description = events.data?.length === 0 ? data.description : null;
 
   return (
     <>
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <h1 className="min-w-0 flex-1 basis-96 text-2xl font-semibold break-words">
-          {data.title}
-        </h1>
-        <Button
-          onClick={investigate}
-          disabled={busy || running || !investigations.data}
-        >
-          {running ? "Investigation running" : "Investigate"}
-        </Button>
-      </div>
+      <h1 className="text-2xl font-semibold break-words">{data.title}</h1>
 
       {incident.error && <ErrorNote>{incident.error}</ErrorNote>}
       {actionError && <ErrorNote>{actionError}</ErrorNote>}
@@ -194,6 +191,7 @@ export function IncidentView({ id }: { id: string }) {
               ))}
             </select>
           </Fact>
+          <Fact label="Handled by">{formatHandler(data.handled_by)}</Fact>
           <Fact label="Severity">{humanize(data.severity)}</Fact>
           <Fact label="Source">{data.source}</Fact>
           <Fact label="Events">{data.event_count}</Fact>
@@ -202,13 +200,21 @@ export function IncidentView({ id }: { id: string }) {
         {description && <p className="mt-4 whitespace-pre-wrap">{description}</p>}
       </Card>
 
+      {!isFinished(data) && (
+        <DecisionCard
+          incident={data}
+          busy={busy || !investigations.data}
+          running={running}
+          onAgents={investigate}
+          onHuman={() => act(() => decide("human"))}
+          onResolved={() => changeStatus("resolved")}
+        />
+      )}
+
       <Card title="Investigations">
         {investigations.error && <ErrorNote>{investigations.error}</ErrorNote>}
         {investigations.data?.length === 0 && (
-          <Muted>
-            None yet. An investigation calls the LLM, so it only starts when you
-            choose Investigate.
-          </Muted>
+          <Muted>None yet. Agents only start when you say so.</Muted>
         )}
         <ul>
           {investigations.data?.map((investigation) => (

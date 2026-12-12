@@ -46,11 +46,19 @@ function StepItem({ step }: { step: Step }) {
   );
 }
 
-export function StepTimeline({ steps, running }: { steps: Step[]; running: boolean }) {
+export function StepTimeline({
+  steps,
+  running,
+  title,
+}: {
+  steps: Step[];
+  running: boolean;
+  title: string;
+}) {
   const tools = steps.filter((step) => step.kind === "tool").length;
   return (
     <Card
-      title="Agent steps"
+      title={title}
       aside={`${formatCount(steps.length - tools, "LLM call")}, ${formatCount(tools, "tool call")}`}
     >
       {steps.length ? (

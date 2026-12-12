@@ -48,8 +48,9 @@ How to work:
 4. Write the regression test with write_file, in a new test_*.py file next to
    the existing tests. It must fail without your fix and pass with it, and
    follow the incident: the same request or call that failed.
-5. Call run_tests. If it fails, read the output, correct your change and run it
-   again. You have few runs.
+5. Call run_tests. It runs all tests with your fix, and then your new tests
+   without it: those must fail. If `passed` is false, read the problem and the
+   output, correct your change and run it again. You have few runs.
 
 Rules:
 - Make the smallest change that fixes the cause. No refactoring, no unrelated

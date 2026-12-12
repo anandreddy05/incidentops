@@ -36,6 +36,7 @@ from incidentops_api.schemas.investigation import (
     StopReason,
     StoredReport,
 )
+from incidentops_api.services.decision_service import require_approval
 from incidentops_api.services.ingestion_service import repository_name
 from incidentops_api.services.investigation_context import (
     GraphUnavailableError,
@@ -77,7 +78,7 @@ def passes_remediation_gate(
     confidence: float | None,
     stop_reason: StopReason | None,
 ) -> bool:
-    """Whether a report may go on to remediation without a human decision.
+    """Whether a report goes on to remediation without a further human decision.
 
     Only a defect in the code, with a confidence of at least
     ``REMEDIATION_MIN_CONFIDENCE``. A run cut off by a limit never passes,
@@ -98,19 +99,22 @@ def claim_investigation(db: Session, investigation_id: uuid.UUID) -> Investigati
 
     Raises:
         LookupError: The investigation does not exist.
+        PermissionError: No human approved the agents for the incident.
         ValueError: The investigation is not ``pending``; each runs once.
     """
+    investigation = db.get(Investigation, investigation_id)
+    if investigation is None:
+        raise LookupError("Investigation not found")
+    require_approval(db, investigation.incident_id)
     claimed = db.execute(
         update(Investigation)
         .where(Investigation.id == investigation_id, Investigation.status == "pending")
         .values(status="running", started_at=datetime.now(UTC))
     )
     db.commit()
-    investigation = db.get(Investigation, investigation_id)
-    if investigation is None:
-        raise LookupError("Investigation not found")
     if claimed.rowcount == 0:
         raise ValueError("Only pending investigations can be run")
+    db.refresh(investigation)
     return investigation
 
 

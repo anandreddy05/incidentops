@@ -276,6 +276,45 @@ def test_a_regression_test_that_does_not_run_does_not_count(workspace):
     assert "No test ran and passed" in results.problem
 
 
+def test_a_regression_test_must_fail_without_the_fix(workspace):
+    fix(
+        workspace,
+        "from orders import count\n\n\ndef test_total():\n    assert count([2]) == 1\n",
+    )
+
+    results = workspace.run_tests()
+
+    assert results.exit_code == 0
+    assert results.fails_without_fix is False
+    assert not results.passed
+    assert "no test fails without the fix" in results.problem
+    # The fix is back.
+    assert (workspace.root / CODE).read_text(encoding="utf-8") == FIXED
+
+    workspace.write_file(NEW_TEST, REGRESSION_TEST)
+    results = workspace.run_tests()
+    assert results.passed, results.output
+    assert results.fails_without_fix
+    assert (workspace.root / CODE).read_text(encoding="utf-8") == FIXED
+
+
+def test_a_failed_import_without_the_fix_proves_nothing(workspace):
+    """A test of a new helper fails without the fix, whatever the defect is."""
+    helper = "backend/src/helper.py"
+    workspace.write_file(helper, "def add(prices):\n    return sum(prices)\n")
+    fix(
+        workspace,
+        "from helper import add\n\n\ndef test_add():\n    assert add([2, 3]) == 5\n",
+    )
+
+    results = workspace.run_tests()
+
+    assert results.fails_without_fix is False
+    assert "import only names" in results.problem
+    assert "ModuleNotFoundError" in results.output
+    assert workspace.changed_files() == sorted([helper, CODE, NEW_TEST])
+
+
 def test_hanging_tests_are_stopped(open_workspace):
     workspace = open_workspace(test_timeout=3)
     fix(workspace, "import time\n\n\ndef test_total():\n    time.sleep(120)\n")
@@ -293,7 +332,8 @@ def test_tests_get_the_test_database_and_no_secrets(workspace, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "postgresql://operational")
     fix(
         workspace,
-        "import os\n\n\ndef test_total():\n"
+        "import os\n\nfrom orders import total\n\n\ndef test_total():\n"
+        "    assert total([2, 3]) == 5\n"
         "    assert 'SARVAM_API_KEY' not in os.environ\n"
         f"    assert os.environ['DATABASE_URL'] == {TEST_DATABASE_URL!r}\n",
     )

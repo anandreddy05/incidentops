@@ -41,6 +41,7 @@ from incidentops_api.db.base import Base
 from incidentops_api.graph.writer import delete_repository
 from incidentops_api.models import Incident, Investigation, RepositoryIngestion
 from incidentops_api.schemas.event import TelemetryEventCreate
+from incidentops_api.services.decision_service import decide
 from incidentops_api.services.ingestion_service import repository_name, run_ingestion
 from incidentops_api.services.investigation_service import (
     AgentSetup,
@@ -113,8 +114,11 @@ def open_investigation(
         }
         if len(incidents) != 1 or None in incidents:
             raise ValueError(f"Events of {scenario.name} must form one incident")
+        incident_id = incidents.pop()
+        # Whoever runs the evals approves the agent.
+        decide(db, incident_id, "agents")
         investigation = Investigation(
-            incident_id=incidents.pop(), status="pending", findings=[]
+            incident_id=incident_id, status="pending", findings=[]
         )
         db.add(investigation)
         db.commit()

@@ -241,6 +241,8 @@ Milestone A alone is a complete resume project. Do not start B until A is demoab
 
 **Verified 2026-12-12:** `test_workspace.py` (28) and `test_remediations.py` (27); full suite 342 passed, 2 skipped with Neo4j running; ruff clean; migration `545df3a42b90` up, down and checked on Postgres. Live on `sarvam-105b` through the API, on temporary lab clones with the bug committed and a throwaway Postgres: all four planted bugs tried got a minimal, correct fix whose tests pass (`cart-missing-return` 2 test runs, 134,324 tokens, 94 s; `login-unknown-email` 1, 51,137, 38 s; `order-item-subtotal` 1, 81,729, 60 s; `checkout-wrong-attribute` 3, 197,688, 124 s). Each remediation started automatically after its investigation, and each regression test was checked by hand to fail without the fix. A hash over the lab checkout, `.git` included, was the same before and after. These are single runs made while tuning (six in all), not an eval (Step 15): an earlier `order-item-subtotal` run failed because the budget was then 150,000, and the first `cart-missing-return` run dropped blank lines in the whole file. Both led to changes ([agentic-workflows.md](docs/architecture/agentic-workflows.md#coding-agent)). Added to the plan: `GET /investigations/{id}/remediations`, to find a remediation that started automatically. Open: the model's tests run without an operating-system sandbox.
 
+**Follow-up 2026-12-12, asked for by the owner: human decision and regression check.** (1) No agent starts until a human decides on the incident: fix it themselves, or approve the agents with one click. That click covers the investigation and, for a confident code defect, the coding agent; services check it ([backend.md](docs/architecture/backend.md#human-decision)). (2) A fix passes only if its regression test fails without it ([agentic-workflows.md](docs/architecture/agentic-workflows.md#coding-agent)). (3) The dashboard shows the decision, the classification and the fix. Full suite 352 passed, 2 skipped; ruff, frontend lint, type check and build clean; migration `3c320f11fdb2` up, down and checked on Postgres. Live on `sarvam-105b`, scripted in Edge, on temporary lab clones and a throwaway Postgres, one run each: nothing ran before the decision and the API refused a run (409) while a person had the incident; `cart-missing-return` → code 0.95, report 12 s and a fix ready for review 97 s after the click, 1 test run, 80,136 tokens, regression test fails without the fix; `database-down` (no metrics available) → infrastructure, 6 s, coding agent not started. No console errors; lab checkout hash unchanged.
+
 ### Step 13: Human approval and push ⬜
 
 **Goal:** nothing leaves the workspace without a recorded human approval.
@@ -269,8 +271,8 @@ Milestone A alone is a complete resume project. Do not start B until A is demoab
 
 ### Step 16: Frontend v2 ⬜
 
-- [ ] Remediation page: diff viewer, test results, attempts, Approve / Reject-with-comment, PR link.
-- [ ] Investigation page links to its remediation.
+- [ ] Remediation view: Approve / Reject-with-comment, PR link. (Diff, test results and attempts are on the investigation page since the Step 12 follow-up.)
+- [x] Investigation page shows its remediation.
 
 **Done when:** the full flow, from error to PR, can be shown in the browser.
 

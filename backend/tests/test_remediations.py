@@ -134,7 +134,7 @@ def add_investigation(sessions, **changes):
         **changes,
     }
     with sessions() as db:
-        incident = Incident(title="Wrong total")
+        incident = Incident(title="Wrong total", handled_by="agents")
         db.add(incident)
         db.flush()
         investigation = Investigation(incident_id=incident.id, **values)
@@ -175,6 +175,7 @@ def test_fix_ends_awaiting_review(client, repository, script_llm, investigation_
     assert NEW_TEST in result["diff"]
     assert result["test_results"]["passed"]
     assert result["test_results"]["regression_tests"] == [NEW_TEST]
+    assert result["test_results"]["fails_without_fix"]
     assert snapshot(repository) == before
 
     task = model.prompts[0][1].content
@@ -456,6 +457,25 @@ def test_other_reports_do_not_start_the_agent(
         remediate_if_confident(add_investigation(sessions, **changes), sessions)
     )
 
+    assert remediations(sessions) == []
+
+
+@pytest.mark.parametrize(
+    "changes", [{"handled_by": "human"}, {"handled_by": None}, {"status": "resolved"}]
+)
+def test_coding_agent_needs_human_approval(
+    client, repository, script_llm, sessions, investigation_id, changes
+):
+    """Also when a human takes over while the investigation runs."""
+    script_llm()
+    with sessions() as db:
+        db.query(Incident).update(changes)
+        db.commit()
+
+    asyncio.run(remediate_if_confident(investigation_id, sessions))
+    response = client.post(f"/api/v1/investigations/{investigation_id}/remediations")
+
+    assert response.status_code == 409
     assert remediations(sessions) == []
 
 

@@ -7,6 +7,8 @@ export const INCIDENT_STATUSES = [
   "closed",
 ] as const;
 
+export type Handler = "human" | "agents";
+
 export type Incident = {
   id: string;
   title: string;
@@ -15,9 +17,21 @@ export type Incident = {
   severity: string;
   source: string;
   event_count: number;
+  // A human's decision; null until someone decided. Agents need "agents".
+  handled_by: Handler | null;
+  decided_at: string | null;
   created_at: string;
   updated_at: string;
 };
+
+/** Resolved and closed incidents need no decision. */
+export function isFinished({ status }: Incident): boolean {
+  return status === "resolved" || status === "closed";
+}
+
+export function needsDecision(incident: Incident): boolean {
+  return incident.handled_by === null && !isFinished(incident);
+}
 
 export type StackFrame = { file: string; line: number; function: string };
 
@@ -83,6 +97,29 @@ export type Investigation = {
   created_at: string;
 };
 
+export type Remediation = {
+  id: string;
+  status: "running" | "awaiting_review" | "failed";
+  branch: string;
+  workspace_path: string;
+  base_commit: string | null;
+  diff: string | null;
+  test_results: {
+    passed: boolean;
+    tests: number;
+    failures: number;
+    errors: number;
+    regression_tests: string[];
+    fails_without_fix: boolean | null;
+    problem: string | null;
+    output: string;
+  } | null;
+  attempts: number;
+  error: string | null;
+  tokens_total: number | null;
+  latency_ms: number | null;
+};
+
 export type Step = {
   id: string;
   seq: number;
@@ -133,6 +170,14 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   throw new Error(
     `The IncidentOps API did not answer (${response.status}). Is the backend running?`,
   );
+}
+
+export function send<T>(method: string, path: string, body: unknown): Promise<T> {
+  return request<T>(path, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
 }
 
 export function post<T>(path: string): Promise<T> {

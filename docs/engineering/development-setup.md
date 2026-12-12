@@ -96,7 +96,7 @@ LAB_TEST_DATABASE_URL=postgresql+psycopg://incidentops:<lab password>@localhost:
 
 - The lab's Postgres must run (`docker compose up -d postgres` in the lab). The URL is the lab's own `TEST_DATABASE_URL`. **The lab's tests delete all data in that database**, so its name must contain `test`. Do not run the lab's tests by hand at the same time.
 - `git` and `uv` must be on the `PATH`. The first run may download packages.
-- From then on, every confident code report starts the agent and costs LLM tokens.
+- From then on, every confident code report of an incident that you handed to the agents starts the coding agent and costs LLM tokens.
 - It fixes the last **commit** of the lab checkout. Commit a planted bug (on a local branch) and ingest the repository again before investigating it.
 - It runs tests that the model wrote, without a sandbox ([agentic-workflows.md](../architecture/agentic-workflows.md#coding-agent)).
 - Each clone has its own `.venv`. Old directories in `WORKSPACE_DIR` can be deleted.

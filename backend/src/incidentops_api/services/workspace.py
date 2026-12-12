@@ -26,6 +26,8 @@ import sys
 import tempfile
 import threading
 import time
+from collections.abc import Sequence
+from dataclasses import dataclass
 from difflib import SequenceMatcher
 from pathlib import Path, PurePosixPath
 from xml.etree import ElementTree
@@ -211,6 +213,29 @@ def keep_blank_lines(original: str, content: str) -> str:
 def has_uncommitted_changes(source: Path, file: str) -> bool:
     """Whether a file of the local checkout differs from its last commit."""
     return bool(_git(source, "status", "--porcelain", "--", file).strip())
+
+
+@dataclass(frozen=True)
+class _TestRun:
+    """One pytest run. ``exit_code`` is ``None`` after a timeout."""
+
+    exit_code: int | None
+    output: str
+    outcomes: dict[tuple[str, str], set[str]]
+
+    @property
+    def passed(self) -> set[tuple[str, str]]:
+        return {
+            test
+            for test, tags in self.outcomes.items()
+            if not tags & {"failure", "error", "skipped"}
+        }
+
+    @property
+    def failed(self) -> set[tuple[str, str]]:
+        return {
+            test for test, tags in self.outcomes.items() if tags & {"failure", "error"}
+        }
 
 
 class Workspace:
@@ -467,47 +492,114 @@ class Workspace:
         )
 
     def run_tests(self) -> TestResults:
-        """Run the repository's whole test suite, one run at a time."""
-        new_tests = [name for name in self.changed_files() if is_test_file(name)]
-        with _TEST_LOCK, tempfile.TemporaryDirectory() as reports:
-            report = Path(reports) / "junit.xml"
+        """Run the repository's whole test suite and, if it passes, the new tests
+        again without the fix: a regression test must fail there.
+
+        One run at a time. The fix is put back before this returns.
+        """
+        changed = self.changed_files()
+        new_tests = [name for name in changed if is_test_file(name)]
+        fix = {
+            name: (self.root / name).read_bytes()
+            for name in changed
+            if not is_test_file(name)
+        }
+        with _TEST_LOCK:
             started = time.perf_counter()
+            suite = self._pytest()
+            problem = self._suite_problem(suite, new_tests)
+            output = suite.output
+            fails_without_fix = None
+            if problem is None:
+                without = self._pytest_without(fix, new_tests)
+                problem = self._regression_problem(suite, without, new_tests)
+                fails_without_fix = problem is None
+                if problem:
+                    output = without.output
+            duration_ms = round((time.perf_counter() - started) * 1000)
+        return TestResults(
+            passed=problem is None,
+            timed_out=suite.exit_code is None,
+            exit_code=suite.exit_code,
+            tests=len(suite.outcomes),
+            failures=sum("failure" in tags for tags in suite.outcomes.values()),
+            errors=sum("error" in tags for tags in suite.outcomes.values()),
+            skipped=sum("skipped" in tags for tags in suite.outcomes.values()),
+            regression_tests=new_tests,
+            fails_without_fix=fails_without_fix,
+            problem=problem,
+            output=output[-MAX_OUTPUT_CHARS:],
+            duration_ms=duration_ms,
+        )
+
+    def _pytest(self, files: Sequence[str] = ()) -> _TestRun:
+        """Run the whole suite, or only the given repository-relative files."""
+        with tempfile.TemporaryDirectory() as reports:
+            report = Path(reports) / "junit.xml"
             exit_code, output = _run(
                 [
                     self.python,
                     *("-m", "pytest", "-q", "--tb=short", "--color=no"),
                     *("-p", "no:cacheprovider", "-o", "junit_family=xunit1"),
                     f"--junitxml={report}",
+                    *(str(self.root / name) for name in files),
                 ],
                 self.root / PROJECT_DIR,
                 self.test_timeout,
                 self._test_environment(),
             )
-            duration_ms = round((time.perf_counter() - started) * 1000)
-            counts, passed_files = _read_report(report)
-        # PostgreSQL text cannot store NUL characters.
-        output = output.replace("\r\n", "\n").replace("\x00", "").strip()
+            # PostgreSQL text cannot store NUL characters.
+            output = output.replace("\r\n", "\n").replace("\x00", "").strip()
+            return _TestRun(exit_code, output, _read_report(report))
 
-        problem = None
-        not_run = [name for name in new_tests if name not in passed_files]
-        if exit_code is None:
-            problem = f"The tests did not finish within {self.test_timeout:g} seconds"
-        elif exit_code != 0:
-            problem = "The test suite failed"
-        elif not new_tests:
-            problem = "There is no regression test"
-        elif not_run:
-            problem = f"No test ran and passed in {', '.join(not_run)}"
-        return TestResults(
-            passed=problem is None,
-            timed_out=exit_code is None,
-            exit_code=exit_code,
-            **counts,
-            regression_tests=new_tests,
-            problem=problem,
-            output=output[-MAX_OUTPUT_CHARS:],
-            duration_ms=duration_ms,
-        )
+    def _pytest_without(self, fix: dict[str, bytes], tests: list[str]) -> _TestRun:
+        """Run the new tests on the base commit's code, then put ``fix`` back."""
+        try:
+            for name in fix.keys() - self._base_files:
+                (self.root / name).unlink(missing_ok=True)
+            if known := sorted(fix.keys() & self._base_files):
+                _git(
+                    self.root,
+                    *("restore", f"--source={self.base_commit}", "--worktree"),
+                    *("--", *known),
+                )
+            return self._pytest(tests)
+        finally:
+            for name, content in fix.items():
+                (self.root / name).write_bytes(content)
+
+    def _suite_problem(self, suite: _TestRun, new_tests: list[str]) -> str | None:
+        if suite.exit_code is None:
+            return f"The tests did not finish within {self.test_timeout:g} seconds"
+        if suite.exit_code != 0:
+            return "The test suite failed"
+        if not new_tests:
+            return "There is no regression test"
+        passed = {file for file, _ in suite.passed}
+        if not_run := [name for name in new_tests if name not in passed]:
+            return f"No test ran and passed in {', '.join(not_run)}"
+        return None
+
+    def _regression_problem(
+        self, suite: _TestRun, without: _TestRun, new_tests: list[str]
+    ) -> str | None:
+        if without.exit_code is None:
+            return (
+                "Without the fix, the regression test did not finish within "
+                f"{self.test_timeout:g} seconds"
+            )
+        # The same test must pass with the fix and fail without it. A file that
+        # cannot be imported without the fix has no such test: it would "fail"
+        # for any new name it imports.
+        proven = {file for file, _ in suite.passed & without.failed}
+        if missing := [name for name in new_tests if name not in proven]:
+            return (
+                "The suite passes, but no test fails without the fix in "
+                f"{', '.join(missing)}. A regression test must repeat the request or "
+                "call that failed in the incident, and import only names that exist "
+                "without the fix. The output is from the run without the fix"
+            )
+        return None
 
     def _test_environment(self) -> dict[str, str]:
         """Settings of the target application for its tests: the test database
@@ -524,25 +616,19 @@ class Workspace:
         )
 
 
-def _read_report(report: Path) -> tuple[dict[str, int], set[str]]:
-    """Counts from a JUnit report, and the test files (repository-relative) with
-    at least one passed test. Empty without a readable report.
+def _read_report(report: Path) -> dict[tuple[str, str], set[str]]:
+    """Outcome of every test in a JUnit report: its file (repository-relative)
+    and name, with the tags ``failure``, ``error`` and ``skipped`` that apply.
+    Empty without a readable report.
     """
     try:
         root = ElementTree.parse(report).getroot()
     except (OSError, ElementTree.ParseError):
-        return {}, set()
-    cases = list(root.iter("testcase"))
-    outcomes = [{child.tag for child in case} for case in cases]
-    counts = {
-        "tests": len(cases),
-        "failures": sum("failure" in tags for tags in outcomes),
-        "errors": sum("error" in tags for tags in outcomes),
-        "skipped": sum("skipped" in tags for tags in outcomes),
+        return {}
+    return {
+        (
+            f"{PROJECT_DIR}/{case.get('file', '').replace(chr(92), '/')}",
+            f"{case.get('classname')}::{case.get('name')}",
+        ): {child.tag for child in case}
+        for case in root.iter("testcase")
     }
-    passed = {
-        f"{PROJECT_DIR}/{case.get('file', '').replace(chr(92), '/')}"
-        for case, tags in zip(cases, outcomes, strict=True)
-        if not tags & {"failure", "error", "skipped"}
-    }
-    return counts, passed

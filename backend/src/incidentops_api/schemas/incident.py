@@ -6,6 +6,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
+# Who works on an incident, as decided by a human.
+Handler = Literal["human", "agents"]
+
 
 class IncidentCreate(BaseModel):
     """A manually created incident. ``severity`` and ``source`` are free text."""
@@ -22,9 +25,15 @@ class IncidentUpdate(BaseModel):
     status: Literal["open", "investigating", "resolved", "closed"] | None = None
 
 
+class IncidentDecision(BaseModel):
+    """A human's decision on an incident: fix it themselves or approve the agents."""
+
+    handled_by: Handler
+
+
 class IncidentResponse(BaseModel):
     """An incident. ``event_count`` counts the events grouped into it (``1`` for a
-    manually created incident).
+    manually created incident). ``handled_by`` is ``null`` until a human decided.
     """
 
     model_config = ConfigDict(from_attributes=True)
@@ -36,5 +45,7 @@ class IncidentResponse(BaseModel):
     severity: str
     source: str
     event_count: int
+    handled_by: Handler | None
+    decided_at: datetime | None
     created_at: datetime
     updated_at: datetime

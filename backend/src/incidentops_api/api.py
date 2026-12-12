@@ -34,6 +34,7 @@ from incidentops_api.schemas.event import (
 )
 from incidentops_api.schemas.incident import (
     IncidentCreate,
+    IncidentDecision,
     IncidentResponse,
     IncidentUpdate,
 )
@@ -45,6 +46,7 @@ from incidentops_api.schemas.investigation import (
 from incidentops_api.schemas.metrics import MetricsSummaryResponse
 from incidentops_api.schemas.remediation import RemediationResponse
 from incidentops_api.schemas.repository import RepositoryIngestionResponse
+from incidentops_api.services.decision_service import decide
 from incidentops_api.services.ingestion_service import (
     repository_name,
     run_ingestion,
@@ -172,6 +174,34 @@ def update_incident(
     db.refresh(incident)
 
     return incident
+
+
+@router.post("/incidents/{incident_id}/decision", response_model=IncidentResponse)
+def decide_incident(
+    incident_id: uuid.UUID,
+    decision: IncidentDecision,
+    db: Annotated[Session, Depends(get_db)],
+) -> Incident:
+    """Record the human's decision: ``human`` fixes it, or ``agents`` may work on
+    it. Starts nothing by itself.
+
+    ``agents`` approves both the investigation and the coding agent that follows
+    a confident ``code`` report. ``human`` also takes an incident back: no agent
+    starts after it, a running one finishes. ``404`` if the incident does not
+    exist, ``409`` if it is resolved or closed.
+    """
+    try:
+        return decide(db, incident_id, decision.handled_by)
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
 
 
 @router.post(
@@ -398,7 +428,8 @@ def start_investigation(
     A report that passes the confidence gate also starts the coding agent, if
     remediation is configured; see ``GET /investigations/{id}/remediations``.
     ``404`` if the investigation does not exist, ``409`` if it is not
-    ``pending``, ``503`` if no LLM is configured (it then stays ``pending``).
+    ``pending`` or no human approved the agents for the incident
+    (``POST /incidents/{id}/decision``), ``503`` if no LLM is configured (it then stays ``pending``).
     """
     try:
         get_llm()
@@ -415,7 +446,7 @@ def start_investigation(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(exc),
         ) from exc
-    except ValueError as exc:
+    except (PermissionError, ValueError) as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(exc),
@@ -502,8 +533,8 @@ def start_remediation(
     For reports that did not pass the confidence gate, or to try again after a
     failure. Responds ``202`` with the ``running`` remediation; poll
     ``GET /remediations/{id}``. ``404`` if the investigation does not exist,
-    ``409`` if it has no code report or already has a remediation that is
-    running or awaits review, ``503`` if the LLM, the workspace directory or
+    ``409`` if it has no code report, already has a remediation that is running
+    or awaits review, or no human approved the agents for the incident, ``503`` if the LLM, the workspace directory or
     the test database is not configured.
     """
     try:
@@ -522,7 +553,7 @@ def start_remediation(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(exc),
         ) from exc
-    except ValueError as exc:
+    except (PermissionError, ValueError) as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(exc),

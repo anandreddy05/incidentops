@@ -35,6 +35,10 @@ class Incident(Base):
     ``investigating``; once it is resolved or closed, the next matching event
     opens a new incident. Manual incidents have no fingerprint, so no events
     join them. ``updated_at`` is refreshed on every ORM update.
+
+    ``handled_by`` is a human's decision: ``human`` or ``agents``, ``NULL`` until
+    someone decided. No agent runs unless it is ``agents``; see
+    :mod:`incidentops_api.services.decision_service`.
     """
 
     __tablename__ = "incidents"
@@ -76,6 +80,12 @@ class Incident(Base):
         default=1,
         server_default="1",
         nullable=False,
+    )
+
+    handled_by: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    decided_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
     )
 
     created_at: Mapped[datetime] = mapped_column(
