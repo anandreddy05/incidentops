@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from agent_fakes import CHECKOUT, FakeChatModel, FakeGraph, ai, ai_report
+from agent_fakes import FakeChatModel, ai, ai_report
 
 from evals import run as evals_run
 from evals.naive import NAIVE_PROMPT, build_naive_tools, read_repository_file
@@ -180,36 +180,19 @@ def test_fixture_metrics_reach_the_agent_by_snapshot(tmp_path, scenario):
 # Scoring
 
 
-@pytest.mark.parametrize(
-    ("evidence", "expected"),
-    [
-        ([], (None, None)),
-        (
-            [code_evidence(symbol_id="app.orders:checkout")],
-            ("app/orders.py", "checkout"),
-        ),
-        # The baseline cites file and line only.
-        (
-            [code_evidence(file="app/orders.py", line=12)],
-            ("app/orders.py", "checkout"),
-        ),
-        (
-            [code_evidence(symbol_id="orders.py:total", file="app/orders.py")],
-            ("app/orders.py", "total"),
-        ),
-        # Only the first code evidence counts.
-        (
-            [
-                {"kind": "event", "event_id": "1"},
-                code_evidence(file="app/main.py"),
-                code_evidence(symbol_id="app.orders:checkout"),
-            ],
-            ("app/main.py", None),
-        ),
-    ],
-)
-def test_blamed_location(evidence, expected):
-    assert asyncio.run(blamed_location(evidence, FakeGraph(CHECKOUT))) == expected
+def test_blamed_location_is_the_function_to_change():
+    blamed = {"file": "app/orders.py", "function": "checkout", "verified": True}
+    evidence = [code_evidence(file="app/main.py", line=3)]
+
+    assert blamed_location({"function_to_change": blamed, "evidence": evidence}) == (
+        "app/orders.py",
+        "checkout",
+    )
+    assert blamed_location({"function_to_change": None, "evidence": evidence}) == (
+        None,
+        None,
+    )
+    assert blamed_location(None) == (None, None)
 
 
 @pytest.mark.parametrize(
@@ -320,7 +303,10 @@ def test_run_scenario(agent, lab, scenario, tmp_path, monkeypatch):
     replies = [
         ai(calls=[("get_incident_events", {}), read]),
         ai("item.cost does not exist"),
-        ai_report(evidence=[evidence]),
+        ai_report(
+            function_to_change={"file": "shop/orders.py", "function": "price"},
+            evidence=[evidence],
+        ),
     ]
     # Two runs: the second must not join the incident of the first.
     model = FakeChatModel(messages=iter(replies * 2))

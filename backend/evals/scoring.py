@@ -5,31 +5,12 @@ from collections.abc import Sequence
 from typing import Any
 
 from evals.scenarios import Scenario
-from incidentops_api.graph.queries import GraphQueryService
 
 
-async def blamed_location(
-    evidence: Sequence[dict[str, Any]], graph: GraphQueryService
-) -> tuple[str | None, str | None]:
-    """File and qualified function name that a report says has to change.
-
-    That is the first ``code`` evidence, as the report schema tells the agent.
-    The graph turns its symbol ID, or else its file and line, into a function;
-    the baseline has no symbol IDs to cite.
-    """
-    item = next((item for item in evidence if item["kind"] == "code"), None)
-    if item is None:
-        return None, None
-    symbol = None
-    if item["symbol_id"]:
-        symbol = await graph.get_overview(item["symbol_id"])
-    if symbol is None and item["file"] and item["line"]:
-        symbol = await graph.find_symbol_at(item["file"], item["line"])
-    if symbol:
-        return symbol["file"], symbol["qualified_name"]
-    # The name alone, when the agent made up the rest of the ID.
-    name = item["symbol_id"].rpartition(":")[2] if item["symbol_id"] else None
-    return item["file"], name
+def blamed_location(report: dict[str, Any] | None) -> tuple[str | None, str | None]:
+    """File and function that a stored report says have to change."""
+    blamed = (report or {}).get("function_to_change")
+    return (blamed["file"], blamed["function"]) if blamed else (None, None)
 
 
 def score(

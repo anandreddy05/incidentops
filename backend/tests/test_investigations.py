@@ -159,6 +159,12 @@ def test_run_stores_the_report_and_its_trace(client, agent, monkeypatch):
     assert report["stop_reason"] == "finished"
     assert [item["verified"] for item in report["evidence"]] == [True, True, False]
     assert report["evidence"][0]["file"] == "app/orders.py"
+    assert report["function_to_change"] == {
+        "file": "app/orders.py",
+        "function": "checkout",
+        "symbol_id": "app.orders:checkout",
+        "verified": True,
+    }
 
     steps = client.get(f"/api/v1/investigations/{investigation_id}/steps").json()
     assert [step["kind"] for step in steps] == ["llm", "tool", "tool", "llm", "llm"]
@@ -215,6 +221,7 @@ def test_infrastructure_report_needs_review(client, agent, monkeypatch):
     result = get(client, investigation_id)
     assert result["status"] == "needs_review", result["error"]
     assert result["category"] == "infrastructure"
+    assert result["report"]["function_to_change"] is None
     assert result["report"]["suggested_actions"] == ["Start PostgreSQL."]
     metric, event = result["report"]["evidence"]
     assert (metric["verified"], metric["value"]) == (True, 1.0)

@@ -197,6 +197,7 @@ async def _investigate(
 
     report = state["report"]
     stored = StoredReport(
+        function_to_change=await context.verify_function(report.function_to_change),
         evidence=await context.verify_evidence(report.evidence),
         suggested_actions=report.suggested_actions,
         stop_reason=state["stop_reason"],

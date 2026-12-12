@@ -38,7 +38,6 @@ from incidentops_api.core.config import get_settings
 from incidentops_api.core.llm import get_llm
 from incidentops_api.core.neo4j import neo4j_connection
 from incidentops_api.db.base import Base
-from incidentops_api.graph.queries import GraphQueryService
 from incidentops_api.graph.writer import delete_repository
 from incidentops_api.models import Incident, Investigation, RepositoryIngestion
 from incidentops_api.schemas.event import TelemetryEventCreate
@@ -126,7 +125,6 @@ async def investigate(
     scenario: Scenario,
     agent: str,
     sessions: sessionmaker[Session],
-    graph: GraphQueryService,
 ) -> dict[str, Any]:
     """One investigation, scored: a row of the results file."""
     investigation_id = open_investigation(scenario, sessions)
@@ -135,8 +133,7 @@ async def investigate(
     with sessions() as db:
         row = db.get(Investigation, investigation_id)
         steps = list_steps(db, RUN_INVESTIGATION, investigation_id)
-    evidence = row.report["evidence"] if row.report else []
-    file, function = await blamed_location(evidence, graph)
+    file, function = blamed_location(row.report)
     return {
         "scenario": scenario.name,
         "investigation_id": str(investigation_id),
@@ -175,7 +172,8 @@ async def run_scenario(
     """Ingestion stats and scored runs of one scenario.
 
     While it runs, ``EVIDENCE_REPO_PATH`` is the patched clone. The baseline's
-    clone is ingested too, but only to score it.
+    clone is ingested too, but only to check
+    the functions and evidence it reports.
     """
     settings = get_settings()
     configured = settings.evidence_repo_path
@@ -184,11 +182,7 @@ async def run_scenario(
         repository = repository_name(clone)
         try:
             stats = await ingest(clone, sessions, driver)
-            graph = GraphQueryService(driver, repository)
-            runs = [
-                await investigate(scenario, agent, sessions, graph)
-                for _ in range(repeat)
-            ]
+            runs = [await investigate(scenario, agent, sessions) for _ in range(repeat)]
         finally:
             settings.evidence_repo_path = configured
             await delete_repository(driver, repository)

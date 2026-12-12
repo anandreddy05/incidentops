@@ -20,7 +20,12 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from incidentops_api.graph.queries import Direction, GraphQueryService
 from incidentops_api.models import Incident, TelemetryEvent
-from incidentops_api.schemas.investigation import ReportEvidence, StoredEvidence
+from incidentops_api.schemas.investigation import (
+    FunctionToChange,
+    ReportEvidence,
+    StoredEvidence,
+    StoredFunctionToChange,
+)
 from incidentops_api.services.evidence_service import search_source_code
 from incidentops_api.services.metrics_service import (
     METRICS,
@@ -394,6 +399,32 @@ class InvestigationContext:
                     fields = {"verified": False}
             checked.append(StoredEvidence(**{**item.model_dump(), **fields}))
         return checked
+
+    async def verify_function(
+        self, reported: FunctionToChange | None
+    ) -> StoredFunctionToChange | None:
+        """Look up the function the agent wants changed, and add its symbol ID.
+
+        Like :meth:`verify_evidence`, never raises for a wrong name or an
+        unavailable graph: the function is kept and marked ``verified: False``.
+        """
+        if reported is None:
+            return None
+        symbol = None
+        if reported.function:
+            name = reported.function.strip().removesuffix("()")
+            try:
+                symbol = await self.graph.find_symbol_named(reported.file, name)
+            except (GraphUnavailableError, DriverError, Neo4jError) as exc:
+                logger.warning("Could not verify the function to change: %s", exc)
+        if symbol is None:
+            return StoredFunctionToChange(**reported.model_dump(), verified=False)
+        return StoredFunctionToChange(
+            file=symbol["file"],
+            function=symbol["qualified_name"],
+            symbol_id=symbol["symbol_id"],
+            verified=True,
+        )
 
     def _event_ids(self) -> set[str]:
         with self.session_factory() as db:

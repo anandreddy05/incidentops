@@ -156,6 +156,25 @@ def test_invalid_report_is_corrected(monkeypatch, calls):
     assert state["tokens_used"] == 480
 
 
+def test_code_report_must_name_the_function_to_change(monkeypatch, calls):
+    state, model = run(
+        monkeypatch,
+        calls,
+        ai("done"),
+        ai_report(function_to_change=None),
+        ai_report(),
+    )
+
+    assert "function_to_change is required" in model.prompts[2][-1].content
+    assert state["report"].function_to_change.function == "checkout"
+
+
+def test_other_reports_have_no_function_to_change(monkeypatch, calls):
+    state, _ = run(monkeypatch, calls, ai("done"), ai_report(category="infrastructure"))
+
+    assert state["report"].function_to_change is None
+
+
 def test_run_fails_without_a_valid_report(monkeypatch, calls):
     with pytest.raises(InvalidReportError):
         run(monkeypatch, calls, ai("done"), *[ai_report(category="bug")] * 3)

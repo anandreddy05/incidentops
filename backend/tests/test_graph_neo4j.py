@@ -187,6 +187,35 @@ def test_queries(graph):
     assert result["source"]["start_line"] == 1
 
 
+def test_find_symbol_named(graph):
+    orders = "src/shop/services/order_service.py"
+
+    async def scenario(driver):
+        await writer.write_graph(driver, graph)
+        service = GraphQueryService(driver, REPO)
+        return [
+            (await service.find_symbol_named(file, name) or {}).get("symbol_id")
+            for file, name in (
+                (orders, "OrderService.validate"),
+                (orders, "validate"),
+                (orders, "OrderService"),
+                # The later definition wins over the one it shadows.
+                ("src/shop/api/helpers.py", "check"),
+                (orders, "missing"),
+                ("src/shop/main.py", "persist"),
+            )
+        ]
+
+    assert run_with_driver(scenario) == [
+        "shop.services.order_service:OrderService.validate",
+        "shop.services.order_service:OrderService.validate",
+        "shop.services.order_service:OrderService",
+        "shop.api.helpers:check",
+        None,
+        None,
+    ]
+
+
 def test_neighbors_validate_arguments(graph):
     async def scenario(driver):
         service = GraphQueryService(driver, REPO)

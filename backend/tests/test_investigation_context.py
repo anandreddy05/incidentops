@@ -12,7 +12,7 @@ from sqlalchemy.pool import StaticPool
 
 from incidentops_api.db.base import Base
 from incidentops_api.models import Incident, TelemetryEvent
-from incidentops_api.schemas.investigation import ReportEvidence
+from incidentops_api.schemas.investigation import FunctionToChange, ReportEvidence
 from incidentops_api.services import investigation_context
 from incidentops_api.services.investigation_context import (
     MAX_EVENT_GROUPS,
@@ -225,6 +225,32 @@ def test_evidence_is_verified_and_completed(sessions):
 
     no_graph = InvestigationContext(sessions, incident_id, None)
     assert not check(no_graph, kind="code", symbol_id="app.orders:checkout").verified
+
+
+def test_function_to_change_is_looked_up(sessions):
+    context = InvestigationContext(sessions, uuid.uuid4(), FakeGraph(CHECKOUT))
+
+    def check(file, function, graph_context=context):
+        reported = FunctionToChange(file=file, function=function)
+        return asyncio.run(graph_context.verify_function(reported))
+
+    found = check("app/orders.py", "checkout()")
+    assert (found.verified, found.function) == (True, "checkout")
+    assert found.symbol_id == "app.orders:checkout"
+
+    # A wrong name is kept, so a human can still see what was meant.
+    for file, function in (
+        ("app/orders.py", "refund"),
+        ("app/x.py", "checkout"),
+        ("app/orders.py", None),
+    ):
+        missing = check(file, function)
+        assert (missing.file, missing.function) == (file, function)
+        assert (missing.verified, missing.symbol_id) == (False, None)
+
+    no_graph = InvestigationContext(sessions, uuid.uuid4(), None)
+    assert not check("app/orders.py", "checkout", no_graph).verified
+    assert asyncio.run(context.verify_function(None)) is None
 
 
 def test_tools_cannot_choose_an_incident(sessions):

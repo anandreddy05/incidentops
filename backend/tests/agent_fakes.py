@@ -52,6 +52,7 @@ def report_args(**changes):
     return {
         "category": "code",
         "root_cause": "checkout() in app/orders.py reads a misspelled attribute.",
+        "function_to_change": {"file": "app/orders.py", "function": "checkout"},
         "confidence": 0.9,
         "evidence": [],
         "suggested_actions": ["Fix the attribute name."],
@@ -79,6 +80,12 @@ class FakeGraph:
                 symbol["file"] == file
                 and symbol["start_line"] <= line <= symbol["end_line"]
             ):
+                return symbol
+        return None
+
+    async def find_symbol_named(self, file, name):
+        for symbol in self.symbols.values():
+            if symbol["file"] == file and symbol["qualified_name"] == name:
                 return symbol
         return None
 

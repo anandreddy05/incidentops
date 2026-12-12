@@ -124,6 +124,35 @@ class GraphQueryService:
         )
         return _overview(records[0]["s"]) if records else None
 
+    async def find_symbol_named(self, file: str, name: str) -> dict[str, Any] | None:
+        """The Function or Class called ``name`` in ``file``.
+
+        ``name`` is a qualified name (``Class.method``), or a plain name if only
+        one symbol of the file has it. ``None`` if there is no match or the
+        plain name is ambiguous.
+        """
+        records = await self._query(
+            """
+            CALL () {
+                MATCH (s:Function {file: $file}) RETURN s
+                UNION
+                MATCH (s:Class {file: $file}) RETURN s
+            }
+            WITH s
+            WHERE s.repository = $repository
+              AND (s.qualified_name = $name OR s.name = $name)
+              AND NOT coalesce(s.shadowed, false)
+            RETURN s
+            """,
+            file=file,
+            name=name,
+            repository=self.repository,
+        )
+        symbols = [record["s"] for record in records]
+        exact = [symbol for symbol in symbols if symbol["qualified_name"] == name]
+        matches = exact or symbols
+        return _overview(matches[0]) if len(matches) == 1 else None
+
     async def search_symbols(self, text: str, limit: int = 10) -> list[dict[str, Any]]:
         """Full-text search over names, docstrings and summaries.
 
