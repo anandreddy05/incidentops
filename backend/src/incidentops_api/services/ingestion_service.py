@@ -21,6 +21,7 @@ from incidentops_api.core.config import get_settings
 from incidentops_api.graph import writer
 from incidentops_api.graph.builder import GraphData, build_graph
 from incidentops_api.models import RepositoryIngestion
+from incidentops_api.services.step_recorder import RUN_SUMMARY, StepRecorder
 from incidentops_api.services.summary_service import (
     Summarizer,
     SummaryStats,
@@ -91,12 +92,15 @@ def _analyze(path: Path, repository: str):
 
 
 async def summarize_graph(
-    graph: GraphData, session_factory: sessionmaker[Session]
+    graph: GraphData,
+    session_factory: sessionmaker[Session],
+    ingestion_id: uuid.UUID,
 ) -> SummaryStats:
     """Add summaries to the graph's nodes (plan Step 6).
 
     Without a usable LLM (``SUMMARIES_ENABLED=false`` or no API key) only
     docstrings and cached summaries are used; the reason is in the stats.
+    Every LLM call is recorded in ``agent_steps`` under ``ingestion_id``.
     """
     settings = get_settings()
     llm = None
@@ -115,7 +119,8 @@ async def summarize_graph(
                 and settings.summary_reasoning_effort
             ):
                 options["reasoning_effort"] = settings.summary_reasoning_effort
-            llm = llm.bind(**options)
+            recorder = StepRecorder(session_factory, RUN_SUMMARY, ingestion_id)
+            llm = llm.bind(**options).with_config(callbacks=[recorder])
 
     summarizer = Summarizer(
         llm,
@@ -160,7 +165,7 @@ async def run_ingestion(
         graph = await run_in_threadpool(_analyze, repository_path, repository)
         # Summaries go on the rows before the write, so the graph is never
         # visible without them.
-        summaries = await summarize_graph(graph, session_factory)
+        summaries = await summarize_graph(graph, session_factory, ingestion_id)
         counts = await writer.write_graph(driver, graph)
         stats = {
             **counts,

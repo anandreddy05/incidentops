@@ -1,6 +1,7 @@
 """`POST /api/v1/repositories/ingest`: status in Postgres (SQLite here),
 graph writing faked. Writing to real Neo4j is in test_graph_neo4j.py."""
 
+import uuid
 from pathlib import Path
 
 import pytest
@@ -16,6 +17,7 @@ from incidentops_api.db.base import Base
 from incidentops_api.db.dependencies import get_db, get_session_factory
 from incidentops_api.graph import writer
 from incidentops_api.main import app
+from incidentops_api.services.step_recorder import RUN_SUMMARY, list_steps
 
 SAMPLE_REPO = Path(__file__).parent / "fixtures" / "sample_repo"
 
@@ -127,6 +129,27 @@ def test_second_ingest_reuses_cached_summaries(client, fake_neo4j, monkeypatch):
     assert summaries["from_cache"] == first["stats"]["summaries"]["generated"]
     assert len(llm.prompts) == calls
     assert all(row["summary"] for row in fake_neo4j[1].functions)
+
+
+def test_summary_llm_calls_are_traced(client, fake_neo4j, monkeypatch):
+    from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+    from langchain_core.messages import AIMessage
+
+    model = GenericFakeChatModel(
+        messages=iter(lambda: AIMessage("Does one thing in the shop."), None)
+    )
+    monkeypatch.setattr(llm_module, "get_llm", lambda: model)
+
+    run_id = client.post("/api/v1/repositories/ingest").json()["id"]
+    run = client.get(f"/api/v1/repositories/ingestions/{run_id}").json()
+    assert run["status"] == "completed", run["error"]
+
+    with app.dependency_overrides[get_session_factory]()() as db:
+        steps = list_steps(db, RUN_SUMMARY, uuid.UUID(run_id))
+    calls = run["stats"]["summaries"]["llm_calls"]
+    assert [step.seq for step in steps] == list(range(1, calls + 1))
+    assert calls > 0
+    assert all(step.output == "Does one thing in the shop." for step in steps)
 
 
 def test_ingest_failure_is_recorded(client, fake_neo4j, monkeypatch):

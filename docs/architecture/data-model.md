@@ -1,6 +1,6 @@
 # Data Model (PostgreSQL)
 
-**Responsibility (intended, per README):** incidents, telemetry, investigations, evidence, execution history, approvals, remediation records, audit data. **Current:** the first three, plus repository ingestion runs and the code-summary cache. Graph data belongs in Neo4j ([knowledge-graph.md](knowledge-graph.md)).
+**Responsibility (intended, per README):** incidents, telemetry, investigations, evidence, execution history, approvals, remediation records, audit data. **Current:** the first three, plus repository ingestion runs, the code-summary cache and the agent execution trace. Graph data belongs in Neo4j ([knowledge-graph.md](knowledge-graph.md)).
 
 ORM: SQLAlchemy 2.0 declarative (`Mapped`/`mapped_column`) in `backend/src/incidentops_api/models.py`; base in `db/base.py`. Sync engine (`psycopg` 3) in `db/session.py`.
 
@@ -10,6 +10,22 @@ ORM: SQLAlchemy 2.0 declarative (`Mapped`/`mapped_column`) in `backend/src/incid
 erDiagram
     incidents ||--o{ telemetry_events : "incident_id (SET NULL)"
     incidents ||--o{ investigations : "incident_id (CASCADE)"
+    agent_steps {
+        uuid id PK
+        string run_type "20: investigation, summary"
+        uuid run_id "no FK"
+        int seq "unique with run_type, run_id"
+        string kind "10: llm, tool"
+        string name "200, model or tool"
+        text input "truncated"
+        text output "truncated, nullable"
+        int input_tokens "nullable"
+        int output_tokens "nullable"
+        float cost_usd "nullable"
+        int latency_ms
+        text error "nullable"
+        timestamptz created_at
+    }
     code_summaries {
         uuid id PK
         string kind "20: function, class, module"
@@ -85,6 +101,8 @@ erDiagram
 
 `code_summaries` (plan Step 6) caches LLM summaries of functions, classes and modules, keyed by `(kind, source_hash)`: the symbol's `source_hash` or, for modules, the SHA-256 of the file. Re-ingestion rewrites the Neo4j subgraph, so summaries are restored from here and an unchanged symbol never costs a second LLM call. Not tied to a repository (identical code shares a summary). Only LLM summaries are stored, with the model, tokens, cost and latency of the call that made them; docstring summaries are derived on every ingestion. Per-run totals are in `repository_ingestions.stats.summaries`.
 
+`agent_steps` (plan Step 7) is the trace of every LLM and tool call, written by `StepRecorder` ([agentic-workflows.md](agentic-workflows.md#observability)). `run_id` is an `investigations.id` (`run_type` `investigation`) or a `repository_ingestions.id` (`summary`); it has no foreign key because the target depends on `run_type`, so steps outlive a deleted run. `seq` is the order in which calls started and can have gaps. Token and cost columns are `NULL` for tool calls and when the provider reported no usage, which is different from 0. `created_at` is when the call ended.
+
 ## Migrations
 
 Alembic, `backend/migrations/`, linear history:
@@ -97,7 +115,8 @@ Alembic, `backend/migrations/`, linear history:
 | `49e8272eedd1` | add `incidents.event_count` |
 | `8673899e0321` | create `investigations` |
 | `95c56675de70` | create `repository_ingestions` (plan Step 5) |
-| `c2ca56f3650b` (head) | create `code_summaries`, unique (`kind`, `source_hash`) (plan Step 6) |
+| `c2ca56f3650b` | create `code_summaries`, unique (`kind`, `source_hash`) (plan Step 6) |
+| `34e91f73b349` (head) | create `agent_steps`, unique (`run_type`, `run_id`, `seq`) (plan Step 7) |
 
 On 2026-12-10, the local database was at head and `alembic check` reported no drift. `migrations/env.py` takes the URL from `Settings.database_url` and uses `Base.metadata` for autogenerate. How to add migrations: [coding-conventions.md](../engineering/coding-conventions.md#adding-a-model-and-migration).
 
@@ -108,7 +127,6 @@ Decided 2026-12-11 for [plan.md](../../plan.md). 📋 Not implemented. Exact col
 | Change | Step | Purpose |
 |---|---|---|
 | `investigations` + `category`, `confidence`, `report` (JSON: evidence, suggested actions), `error`, `updated_at`, `tokens_total`, `cost_total`, `latency_ms`; statuses add `needs_review` | 8–9 | Structured agent report and failure recording |
-| `agent_steps`: `id`, `run_type` (`investigation`/`remediation`/`summary`), `run_id`, `seq`, `kind` (`llm`/`tool`), `name`, `input` and `output` (truncated), `tokens_in`, `tokens_out`, `cost`, `latency_ms`, `error`, `created_at` | 7 | Trace of every LLM and tool call; source for metrics and evals |
 | `remediations`: `id`, `investigation_id`, `status` (`running`/`awaiting_review`/`revising`/`approved`/`rejected`/`pr_opened`/`failed`), `branch`, `workspace_path`, `diff`, `test_results` (JSON), `attempts`, `review_rounds`, `pr_url`, `error`, timestamps | 12 | Coding agent output and lifecycle |
 | `approvals`: `id`, `remediation_id`, `decision` (`approve`/`reject`), `comment`, `actor`, `created_at` | 13 | Human decisions; the push service requires an `approve` row |
 | LangGraph checkpoint tables (created by the Postgres checkpointer) | 13 | Pause/resume across restarts |
@@ -125,6 +143,6 @@ Evidence stays inside `investigations.report` for the MVP and references graph n
 | Fingerprint falls back to raw `path` | Paths containing IDs would create one incident per ID |
 | Only 5xx events with integer `status_code` link to incidents | Other events are stored unattached |
 | `investigations` lacks `updated_at`, error details, trigger, agent-run link | No failure recording or execution history (HITL-2, HITL-6) |
-| No tables for agent runs, approvals, remediation | Planned above |
+| No tables for approvals, remediation | Planned above |
 | No tables for repositories/revisions or a general audit log | Deferred; see [roadmap](../engineering/implementation-roadmap.md#deferred-work-post-mvp-backlog) |
 | API tests use SQLite, not PostgreSQL | JSON behaviour and migrations are not tested |

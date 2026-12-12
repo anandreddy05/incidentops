@@ -29,6 +29,7 @@ uv run ruff format --check src tests   # formatting check
 | `test_incidents_api.py` | 7 | no | incidents and events API |
 | `test_investigations.py` | 4 | no | investigation API (source search stubbed) |
 | `test_health.py` | 4 | no | `/health` healthy / degraded / unhealthy, startup without Neo4j |
+| `test_step_recorder.py` | 13 | no | `StepRecorder` on graph runs with a fake chat model: rows, errors, parallel tools, resumed runs; `GET /investigations/{id}/steps` |
 | `test_llm.py` | 5 | 2 `live` tests call the LLM provider | Live: tool call round trip, structured output, `usage_metadata`. Offline: `compute_cost`, unknown provider |
 
 ## How API tests work
@@ -41,7 +42,7 @@ API tests build an in-memory **SQLite** engine (`StaticPool`), run `Base.metadat
 
 ## Known test gaps
 
-- No tests for Neo4j, the LangGraph agent or the tools.
+- The draft LangGraph agent is only tested as a traced graph with a fake model (`test_step_recorder.py`), not for the quality of its answers.
 
 Conventions: the suite never needs Docker (done in Step 0). Live LLM tests are marked `live` and skipped unless `--live` is given (Step 1). Planned: Neo4j integration tests are marked `neo4j` and skipped when Neo4j is unreachable (Step 5); agent tests use a fake chat model.
 

@@ -151,15 +151,17 @@ Milestone A alone is a complete resume project. Do not start B until A is demoab
 
 **Verified 2026-12-11:** `test_summary_service.py` (14, fake LLM: docstring/cache/LLM order, provenance, tokens and cost, cache hit on rerun, regeneration on hash change, retry, token-cap failure), 2 ingestion API tests and a Neo4j test (summary stored, overview and full-text search); full suite 196 passed, 2 skipped (192 passed, 6 skipped with Neo4j unreachable); ruff clean; `alembic check` no drift. Live on the lab (`sarvam-105b`, commit `b67aced`): all 135 Function and 32 Class nodes have a summary (26 from docstrings, 189 from the LLM; 8 empty modules have none). The first complete run made 192 calls (57k in / 220k out tokens, mostly reasoning); 2 module calls hit the 4,096-token output cap, so the cap became 8,192 and the next ingest generated just those 2. The ingest after that made **0 LLM calls** (189 from cache). Lab `git status` and diff unchanged. Decided: cache in Postgres `code_summaries` keyed by `(kind, source_hash)` (module hash = file SHA-256), since the subgraph is rewritten each ingest; a docstring counts if its first paragraph has at least 4 words; modules are summarized from their definitions' signatures and summaries, not their source; summary calls use `reasoning_effort=low`. Cost is $0 until token prices are set in `.env`.
 
-### Step 7: Agent observability ⬜
+### Step 7: Agent observability ✅
 
 **Goal:** every agent run is inspectable from the first agent onward.
 
-- [ ] `agent_steps` table (see [data-model.md](docs/architecture/data-model.md)): run, kind (`llm`/`tool`), name, truncated input/output, tokens in/out, cost, latency, error.
-- [ ] LangChain callback handler that writes steps; works for any LangGraph graph.
-- [ ] `GET /api/v1/investigations/{id}/steps`.
+- [x] `agent_steps` table (see [data-model.md](docs/architecture/data-model.md)): run, kind (`llm`/`tool`), name, truncated input/output, tokens in/out, cost, latency, error.
+- [x] LangChain callback handler that writes steps; works for any LangGraph graph.
+- [x] `GET /api/v1/investigations/{id}/steps`.
 
 **Done when:** a test graph run with a fake LLM produces the expected step rows.
+
+**Verified 2026-12-12:** `test_step_recorder.py` (13: the draft investigation graph with a fake LLM leaves llm → tool → llm rows with tokens and cost; async graphs, LLM and tool errors, parallel tools, resumed runs, storage failure, truncation, endpoint) and an ingestion test for summary calls; full suite 210 passed, 2 skipped (206 passed, 6 skipped with Neo4j and Postgres unreachable); ruff clean; migration `34e91f73b349` applied, `alembic check` no drift. Live: the draft graph on `sarvam-105b` with Postgres recorded 3 steps (279 in / 112 out tokens, the grep tool at 4.7 s, 514 / 1,067); these rows were deleted afterwards. Decided: `services/step_recorder.py` `StepRecorder`; a row is written when its call ends, numbered by start order; a step that cannot be stored is logged and never fails the run, so Step 8's token budget must count from the graph state; Step 6 summary calls are traced too (`run_type` `summary`). Investigations are still rule-based, so their trace is empty until Step 8.
 
 ### Step 8: Investigation agent ⬜
 

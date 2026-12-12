@@ -18,11 +18,13 @@ from incidentops_api.core.config import get_settings
 from incidentops_api.core.neo4j import neo4j_connection
 from incidentops_api.db.dependencies import get_db, get_session_factory
 from incidentops_api.models import (
+    AgentStep,
     Incident,
     Investigation,
     RepositoryIngestion,
     TelemetryEvent,
 )
+from incidentops_api.schemas.agent_step import AgentStepResponse
 from incidentops_api.schemas.event import (
     TelemetryEventCreate,
     TelemetryEventResponse,
@@ -43,6 +45,7 @@ from incidentops_api.services.ingestion_service import (
 from incidentops_api.services.investigation_service import (
     run_investigation,
 )
+from incidentops_api.services.step_recorder import RUN_INVESTIGATION, list_steps
 from incidentops_api.services.telemetry_service import (
     compute_fingerprint,
     normalize_event_attributes,
@@ -358,6 +361,29 @@ def start_investigation(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(exc),
         ) from exc
+
+
+@router.get(
+    "/investigations/{investigation_id}/steps",
+    response_model=list[AgentStepResponse],
+)
+def list_investigation_steps(
+    investigation_id: uuid.UUID,
+    db: Annotated[Session, Depends(get_db)],
+) -> list[AgentStep]:
+    """Trace of an investigation: its LLM and tool calls, in the order they
+    started; ``404`` if the investigation does not exist.
+
+    Empty for rule-based runs, which make no such calls. Steps appear as they
+    finish, so a running investigation can be polled.
+    """
+    if db.get(Investigation, investigation_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Investigation not found",
+        )
+
+    return list_steps(db, RUN_INVESTIGATION, investigation_id)
 
 
 @router.post(

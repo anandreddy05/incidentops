@@ -273,3 +273,52 @@ class CodeSummary(Base):
         server_default=func.now(),
         nullable=False,
     )
+
+
+class AgentStep(Base):
+    """One LLM or tool call made by an agent run: the execution trace.
+
+    Written by :class:`~incidentops_api.services.step_recorder.StepRecorder`
+    when the call ends. ``run_id`` is the ID of an investigation
+    (``run_type`` ``investigation``) or a repository ingestion (``summary``);
+    it is not a foreign key because the target table depends on ``run_type``,
+    so steps outlive a deleted run.
+    """
+
+    __tablename__ = "agent_steps"
+    # Also the index for reading one run's steps in order.
+    __table_args__ = (UniqueConstraint("run_type", "run_id", "seq"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+
+    run_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    run_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    # Order in which the run's calls started, from 1. Can have gaps.
+    seq: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    # "llm" or "tool".
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)
+    # Model name or tool name.
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    # Truncated; ``output`` is NULL when the call raised.
+    input: Mapped[str] = mapped_column(Text, nullable=False)
+    output: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # NULL for tools, and for LLM calls whose usage is unknown.
+    input_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+    latency_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # When the call ended.
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )

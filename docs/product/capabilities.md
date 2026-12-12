@@ -66,7 +66,8 @@ Maps README capabilities ([requirements](requirements.md) IDs) to the code as of
 | HITL-1 | Controlled tool execution | 🔌 | One tool (`tools/source_code_tools.py` `search_repository`) bound to the unused agent |
 | HITL-2 | Timeouts / retries / failure handling | 📋 | Investigation `failed` status exists in schema but is never set |
 | HITL-3 | State persistence and recovery | 📋 | No LangGraph checkpointer |
-| HITL-4…6 | Human review, approval checkpoints, audit | 📋 | No tables or APIs |
+| HITL-4…6 | Human review, approval checkpoints, audit | 📋 | No tables or APIs for approvals. Execution history exists in `agent_steps` (NFR-5) |
+| NFR-5 | LLM and tool calls inspectable (tokens, cost, latency, errors) | ✅ | Plan Step 7, `services/step_recorder.py` → `agent_steps`, `GET /api/v1/investigations/{id}/steps`. Used by ingestion summaries; investigations have no steps until the agent runs them (Step 8) |
 | NFR-6 | LLM provider abstraction | 🔌 | `core/llm.py` `get_llm()` (Sarvam, OpenAI) and `compute_cost()`. Not called by any API. Sarvam tool calling, structured output and token usage verified live on 2026-12-11 (`tests/test_llm.py --live`) |
 
 ## Evaluation and metrics

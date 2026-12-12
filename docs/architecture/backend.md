@@ -14,6 +14,7 @@ backend/src/incidentops_api/
 │   ├── investigation_service.py  # rule-based run_investigation()
 │   ├── telemetry_service.py      # stack-frame normalization, incident fingerprint
 │   ├── ingestion_service.py      # background repository → graph ingestion
+│   ├── step_recorder.py          # StepRecorder: LLM/tool calls → agent_steps
 │   └── evidence_service.py       # search_source_code(): substring grep
 ├── db/                # Base, engine/SessionLocal, get_db and get_session_factory dependencies
 ├── core/
@@ -44,6 +45,7 @@ All under `/api/v1` except health. Defined in `api.py` and `main.py`.
 | POST | `/incidents/{incident_id}/investigations` | Create a `pending` investigation |
 | GET | `/incidents/{incident_id}/investigations` | List investigations |
 | POST | `/investigations/{investigation_id}/run` | Run rule-based investigation synchronously |
+| GET | `/investigations/{investigation_id}/steps` | Trace: LLM and tool calls in start order, with tokens, cost, latency and error. 404 if unknown; empty for rule-based runs |
 | POST | `/repositories/ingest` | 202: analyze the target repository (`EVIDENCE_REPO_PATH`, never a request parameter) and replace its Neo4j subgraph in the background. 503 if the path is not configured or Neo4j is unavailable |
 | GET | `/repositories/ingestions/{ingestion_id}` | Ingestion status (`pending`/`running`/`completed`/`failed`), `commit_sha`, `stats` (counts read back from Neo4j, the builder's `expected` counts, and `summaries`: counts, LLM calls, tokens, cost), `error` |
 | GET | `/health` | `healthy` (200), `degraded` when Neo4j is unavailable (200), `unhealthy` when PostgreSQL is down (503). Body: `status` plus per-dependency `dependencies` |
@@ -118,7 +120,6 @@ Decided 2026-12-11 for [plan.md](../../plan.md). 📋 Not implemented.
 |---|---|---|---|
 | POST | `/investigations/{id}/run` | 8 | Now starts the agent in the background and returns at once (202) |
 | GET | `/investigations/{id}` | 8 | Status and structured report |
-| GET | `/investigations/{id}/steps` | 7 | Agent trace |
 | POST | `/investigations/{id}/remediations` | 12 | Start the coding agent (automatic when the confidence gate passes) |
 | GET | `/remediations/{id}` | 12 | Diff, test results, status, PR URL |
 | GET | `/remediations/{id}/steps` | 12 | Coding agent trace |

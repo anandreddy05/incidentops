@@ -22,8 +22,8 @@ flowchart LR
 - **Tools:** only `tools/source_code_tools.py` `search_repository(query)` → `evidence_service.search_source_code` (grep, max 10 results).
 - **State:** `agents/state.py` `InvestigationState` — `messages` (with `add_messages`), `investigation_id`, `incident_id`, `incident_context`, `evidence`, `final_report`. Only `messages` is used.
 - **Not wired:** no API or service calls `build_investigation_graph()`. `tools/telemetry_tools.py` `get_incident_context(db, incident_id)` is a plain function, not a tool, and unused.
-- **No checkpointer, no interrupts, no timeouts/retries, no persistence of runs or tool calls.**
-- **Not verified:** whether the graph runs end-to-end. The provider itself supports what it needs (see below).
+- **No checkpointer, no interrupts, no timeouts/retries, no persistence of runs.** LLM and tool calls are recorded when the graph is invoked with a `StepRecorder` ([Observability](#observability)).
+- **Runs end to end** with a fake LLM (`test_step_recorder.py`) and, once on 2026-12-12, live with Sarvam. The quality of its answers is not evaluated.
 
 ## LLM provider abstraction (🔌)
 
@@ -36,7 +36,7 @@ flowchart LR
 
 The model comes from `LLM_MODEL` (default `sarvam-105b`). An unknown provider or a missing key raises `ValueError`.
 
-`compute_cost(usage_metadata)` returns the USD cost of one call from `LLM_INPUT_COST_PER_1K` and `LLM_OUTPUT_COST_PER_1K` (both default 0, meaning cost is not tracked). Step 7's callback handler will use it.
+`compute_cost(usage_metadata)` returns the USD cost of one call from `LLM_INPUT_COST_PER_1K` and `LLM_OUTPUT_COST_PER_1K` (both default 0, meaning cost is not tracked). The step recorder and the summaries use it.
 
 ### Provider capability check (✅ 2026-12-11, Step 1)
 
@@ -60,7 +60,7 @@ If Sarvam later fails these checks, switch through `LLM_PROVIDER` (OpenAI is alr
 
 Keep all model access behind `get_llm()` (or its successor) so the provider can be replaced.
 
-## MVP design (decided 2026-12-11, 📋 not implemented)
+## MVP design (decided 2026-12-11, 📋 not implemented except [observability](#observability))
 
 Built in [plan.md](../../plan.md) Steps 7–16. Record any change to these decisions here.
 
@@ -142,7 +142,20 @@ A LangGraph tool-calling loop (the existing `build_investigation_graph` evolves 
 
 ### Observability
 
-A LangChain callback handler writes one `agent_steps` row per LLM call and per tool call: kind, name, truncated input/output, tokens in/out, cost (from `LLM_INPUT_COST_PER_1K`, `LLM_OUTPUT_COST_PER_1K`), latency and error. It is attached to every graph run, so investigation, summaries and remediation are all traced the same way. Aggregates feed the metrics API and the evals.
+✅ Implemented in plan Step 7. `services/step_recorder.py` `StepRecorder` is a LangChain callback handler that writes one `agent_steps` row per LLM call and per tool call: kind, name, truncated input/output, tokens in/out, cost (from `LLM_INPUT_COST_PER_1K`, `LLM_OUTPUT_COST_PER_1K`), latency and error ([data-model.md](data-model.md#current-schema)). Attach it to any graph run:
+
+```python
+recorder = StepRecorder(session_factory, RUN_INVESTIGATION, investigation_id)
+graph.invoke(state, config={"callbacks": [recorder]})
+```
+
+- **Used by:** ingestion summaries (`run_type` `summary`, run ID = ingestion ID). The investigation agent attaches it in Step 8 and remediation in Step 12. `GET /api/v1/investigations/{id}/steps` returns an investigation's trace.
+- **When:** each row is committed as its call ends, so a running trace can be polled. `seq` is the order in which calls started; a recorder on a resumed run continues the numbering. A call cut off by a process crash leaves only a gap.
+- **Never breaks the run:** a step that cannot be stored is logged and dropped. The token budget (Step 8) must therefore count usage from the graph state, not from these rows.
+- **Truncation:** input and output are cut to 4,000 characters in the middle, keeping the system prompt and the newest messages.
+- **Errors:** raised errors are recorded even when the graph turns them into tool messages. A call to a tool that does not exist never runs, so it has no tool step; it is visible in the LLM step's output.
+
+Aggregates will feed the metrics API (Step 11) and the evals (Step 10).
 
 ### Open items to verify early
 

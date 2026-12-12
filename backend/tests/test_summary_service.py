@@ -40,6 +40,9 @@ class FakeLLM:
         self.bound = options
         return self
 
+    def with_config(self, **config):
+        return self
+
     async def ainvoke(self, messages):
         prompt = messages[-1].content
         self.prompts.append(prompt)

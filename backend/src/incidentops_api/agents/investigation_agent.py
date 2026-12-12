@@ -2,7 +2,9 @@
 
 Not wired into the API: ``POST /api/v1/investigations/{id}/run`` runs the
 rule-based :mod:`incidentops_api.services.investigation_service`. This graph
-has no token budget, step recording or checkpointing.
+has no token budget or checkpointing. To record its LLM and tool calls, invoke
+it with a :class:`~incidentops_api.services.step_recorder.StepRecorder` in
+``config["callbacks"]``.
 """
 
 from langchain_core.messages import SystemMessage

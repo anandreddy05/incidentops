@@ -38,7 +38,7 @@ flowchart TD
 | Where code is changed | Only a separate clone under `WORKSPACE_DIR`; push only after a recorded approval | [agentic-workflows.md](agentic-workflows.md#coding-agent-mvp-design) |
 | Pause/resume | LangGraph Postgres checkpointer with `interrupt` | [agentic-workflows.md](agentic-workflows.md#human-approval) |
 | Background work | In-process background tasks; stale `running` runs marked failed at startup | [backend.md](backend.md#planned-mvp-additions) |
-| Observability | Every LLM/tool call written to `agent_steps` by a callback handler | [data-model.md](data-model.md#planned-mvp-tables) |
+| Observability | Every LLM/tool call written to `agent_steps` by a callback handler (✅ Step 7) | [agentic-workflows.md](agentic-workflows.md#observability) |
 
 ## Long-term architecture (README)
 
