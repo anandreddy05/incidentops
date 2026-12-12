@@ -8,8 +8,9 @@ Run everything from `backend/`. Tooling: pytest 9.2.0, Ruff 0.17.6, httpx (for F
 uv run pytest -v                       # full suite; needs no Docker services
 uv run pytest tests/test_symbols.py    # one file
 uv run pytest tests/test_llm.py --live -v -s   # also run live LLM tests (costs money)
-uv run ruff check src tests            # lint
-uv run ruff format --check src tests   # formatting check
+uv run ruff check src tests evals      # lint
+uv run ruff format --check src tests evals   # formatting check
+uv run python -m evals.run             # evals; live LLM, costs money (see below)
 ```
 
 `pyproject.toml` has a `[tool.pytest.ini_options]` section that registers markers (`neo4j`, `live`). `tests/conftest.py` adds a `--live` option; without it, tests marked `live` are skipped. There is no Ruff configuration; Ruff runs with its own defaults, which in the installed version include import sorting (`I`), pyupgrade (`UP`) and blind-except (`BLE`) rules.
@@ -31,6 +32,7 @@ uv run ruff format --check src tests   # formatting check
 | `test_investigations.py` | 21 | no | investigation API: background run, stored report and trace, failures, timeout, startup cleanup, confidence gate (fake LLM, graph and metrics) |
 | `test_investigation_agent.py` | 10 | no | agent graph with a scripted model: loop, token budget, step limit, tool errors, invalid reports, LLM retries |
 | `test_investigation_context.py` | 14 | no | what the tools can read: incident scope, size caps, metrics at the time of the incident, evidence checks |
+| `test_evals.py` | 22 | 2 `neo4j` tests | eval harness: scenarios, patched clone, scoring, naive tools, a full run with a fake LLM |
 | `test_health.py` | 4 | no | `/health` healthy / degraded / unhealthy, startup without Neo4j |
 | `test_step_recorder.py` | 13 | no | `StepRecorder` on runs of a minimal agent graph with a fake chat model: rows, errors, parallel tools, resumed runs; `GET /investigations/{id}/steps` |
 | `test_llm.py` | 5 | 2 `live` tests call the LLM provider | Live: tool call round trip, structured output, `usage_metadata`. Offline: `compute_cost`, unknown provider |
@@ -48,7 +50,7 @@ API tests build an in-memory **SQLite** engine (`StaticPool`), run `Base.metadat
 
 ## Known test gaps
 
-- The investigation agent is tested with a fake model. The quality of its answers was checked by hand on three planted bugs and two non-code failures ([plan.md](../../plan.md) Steps 8 and 9); evals come in Step 10.
+- The investigation agent is tested with a fake model. The quality of its answers is measured by the [evals](#evals), not by pytest.
 
 Conventions: the suite never needs Docker (done in Step 0). Live LLM tests are marked `live` and skipped unless `--live` is given (Step 1). Planned: Neo4j integration tests are marked `neo4j` and skipped when Neo4j is unreachable (Step 5); agent tests use a fake chat model.
 
@@ -62,23 +64,53 @@ Conventions: the suite never needs Docker (done in Step 0). Live LLM tests are m
 
 ## Evals
 
-📋 Planned in [plan.md](../../plan.md) Steps 10 and 15. Evals measure agent quality, cost and latency; they are separate from pytest because they call the live LLM and cost money.
+✅ Investigation evals ([plan.md](../../plan.md) Step 10); 📋 remediation evals (Step 15). Evals measure agent quality, cost and latency; they are separate from pytest because they call the live LLM and cost money. They need Neo4j, an LLM key and `EVIDENCE_REPO_PATH` pointing at the lab checkout, but not Postgres or Prometheus.
+
+```bash
+uv run python -m evals.run                      # the real agent, one run per scenario
+uv run python -m evals.run --baseline naive     # the baseline
+uv run python -m evals.run --scenario database-down --repeat 3
+```
 
 ### Layout
 
 ```text
 backend/evals/
-├── run.py                     # uv run python -m evals.run [--baseline naive] [--scenario NAME]
+├── run.py                     # command line, one scenario after the other, results file
+├── scenarios.py               # loading, faked Prometheus, patched clone of the lab
+├── naive.py                   # tools and prompt of the baseline
+├── scoring.py                 # right or wrong, scorecard
+├── .cache/evals.db            # not in git: summary cache, incidents and traces of past runs
 ├── scenarios/<name>/
 │   ├── bug.patch              # applied to a temporary clone of incidentops-lab (code scenarios)
 │   ├── events.json            # telemetry posted to IncidentOps, with stack frames
 │   ├── metrics.json           # fixture data for the faked Prometheus tool
 │   ├── expected.json          # category, file, function
 │   └── hidden_test.py         # Step 15: never shown to the agent; checks the fix
-└── results/<timestamp>.json   # one file per run
+└── results/<timestamp>-<agent>.json   # scorecard, and every run with its report
 ```
 
-About 6 code-bug scenarios and 3 infrastructure scenarios (for example database down, dependency timeout). The local lab checkout is never patched: the runner clones it to a temporary directory, applies the patch, ingests that clone into the graph and runs the pipeline.
+| Scenario | Category | What is wrong |
+|---|---|---|
+| `checkout-wrong-attribute` | code | `checkout` reads `product.unit_price`, which does not exist |
+| `checkout-oversell` | code | `checkout` lacks the stock check; a database constraint fails (an `IntegrityError`, which looks like a database problem) |
+| `login-unknown-email` | code | `authenticate_user` uses `scalar_one()` for a user that may not exist |
+| `cart-missing-return` | code | `get_or_create_cart` returns `None` for a new cart; `add_item_to_cart`, which receives it, crashes |
+| `product-list-swapped-return` | code | `list_products` returns its tuple in the wrong order; the endpoint crashes |
+| `order-item-subtotal` | code | the `OrderItem.subtotal` property is wrong; Pydantic hides the `AttributeError`, so no stack frame points there |
+| `database-down` | infrastructure | PostgreSQL is stopped |
+| `database-too-many-connections` | infrastructure | PostgreSQL refuses connections: too many clients |
+| `database-wrong-password` | configuration | wrong password in `DATABASE_URL` |
+
+In the last three code bugs the crash is not where the defect is.
+
+**How a run works.** For each scenario the runner clones the lab at a fixed commit (`LAB_COMMIT` in `scenarios.py`) to a temporary directory, applies the patch, ingests the clone into Neo4j under its own repository ID, passes the events to the handler of `POST /events`, and calls the production `run_investigation`. It deletes clone and subgraph afterwards. The lab checkout is only read. The clone's path does not contain the scenario name, so the agent cannot see it.
+
+**Fixtures.** `events.json` was recorded on 2026-12-12 by sending requests to patched clones of the lab with a throwaway PostgreSQL that was really stopped, full or given the wrong password; only the paths in the frames were rewritten (to `/srv/incidentops-lab` and `/usr/lib`). `metrics.json` is handwritten. If the lab's code changes, patches and line numbers still match `LAB_COMMIT`; move it only together with newly recorded events.
+
+**Naive baseline.** The same agent graph, report, budget, incident events and metrics, but the only access to code is `grep_repository` and `read_file` (whole files). Its prompt differs in the "How to investigate" part only, because that part names the tools.
+
+**Scoring.** The blamed function is the first `code` evidence of the report, which the report schema defines as the function that has to change. A code bug reported under another category is wrong in file and function too. Failed runs count as wrong. This is strict: a report that explains the bug correctly but cites the crash site first is wrong.
 
 ### Scorecard
 
@@ -92,3 +124,30 @@ About 6 code-bug scenarios and 3 infrastructure scenarios (for example database 
 | Attempts and review rounds per fix; tokens, cost, latency per remediation | 15 |
 
 Headline numbers go into [project-status.md](../project-status.md) and, at the end, the README.
+
+### Results
+
+2026-12-12, `sarvam-105b`, 9 scenarios × 3 runs per agent, files [`20261212T073014Z-graph.json`](../../backend/evals/results/20261212T073014Z-graph.json) and [`20261212T073434Z-naive.json`](../../backend/evals/results/20261212T073434Z-naive.json):
+
+| | Graph-guided | Naive |
+|---|---|---|
+| Category accuracy | 26/27 (96%) | 27/27 (100%) |
+| Root cause: correct file | 15/18 (83%) | 15/18 (83%) |
+| Root cause: correct function | 13/18 (72%) | 13/18 (72%) |
+| Tokens per investigation, mean | 23,716 | 17,526 |
+| Tokens, p50 / p95 | 17,102 / 42,616 | 14,695 / 33,679 |
+| Tokens, mean: code bugs / other | 25,865 / 19,415 | 22,009 / 8,561 |
+| Latency, p50 / p95 | 6.4 s / 17.8 s | 6.4 s / 15.1 s |
+| Failed runs | 0/27 | 0/27 |
+
+**The graph does not pay off on the lab.** Accuracy is equal and the graph-guided agent uses 35% more tokens, not counting the summaries made at ingestion. Likely reasons, from the traces; none was tested separately:
+
+- The lab is tiny. A service file has 1 to 5 KB, so a whole file costs little more than one function, and the stack trace already names the files. A larger repository is needed to test the claim that the graph saves tokens.
+- The graph tools cost tokens before they help: the first call has about 1,630 input tokens instead of 1,130 (more tool descriptions), they are sent again with every call, and the agent makes more calls (154 instead of 126).
+- It also maps stack frames to symbols when the code is not the suspect, which is wasted on infrastructure failures. One run on `database-too-many-connections` went on searching the code until the token budget (72,879 tokens) and blamed the pool size. That is the only wrong category.
+
+**What the misses have in common.** In all 10 wrong answers (5 per agent) the report names the faulty function, but not in its first code evidence, where the crash site or a related class or model comes first. All 10 have a confidence of 0.95 or more and pass the [confidence gate](../architecture/agentic-workflows.md#investigation-agent): the model's confidence says nothing about whether the cited function is right.
+
+**Limits.** 18 code runs per agent are few: differences of one or two answers mean nothing. The scenarios were written together with the harness, for one small application.
+
+**Cost** is $0 in the files because no token prices are configured. Sarvam's pages list different prices for this model; at [₹10 input and ₹25 output per million tokens](https://docs.sarvam.ai/api/pricing) the 27 runs cost about ₹7.4 (graph, 570,593 in / 69,729 out) and ₹5.8 (naive, 404,011 in / 69,204 out).

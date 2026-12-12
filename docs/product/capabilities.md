@@ -35,11 +35,11 @@ Maps README capabilities ([requirements](requirements.md) IDs) to the code as of
 | INV-1 | Traces, logs | 📋 | Lab runs Jaeger/Grafana; IncidentOps reads neither |
 | INV-2 | Runtime-to-code correlation | ✅ | Stack frame → graph symbol → callers/callees (`find_symbols_for_frames`, `get_neighbors`; plan Step 8). Events without frames depend on symbol search |
 | INV-3 | Code context retrieval | ✅ | `services/investigation_context.py`: overviews first, source per symbol, grep as fallback (plan Step 8) |
-| INV-4 | Root-cause hypotheses | ⚠️ | One root cause per report, with confidence and evidence whose references the backend checks. Alternative hypotheses are not stored. Correct on both planted bugs tried (2026-12-12); evals in Step 10 |
+| INV-4 | Root-cause hypotheses | ⚠️ | One root cause per report, with confidence and evidence whose references the backend checks. Alternative hypotheses are not stored. Evals: right function in 13 of 18 runs on code bugs (2026-12-12, [results](../engineering/testing.md#results)) |
 | INV-5 | LangGraph agent with tools | ✅ | `agents/investigation_agent.py`, 8 read-only tools, run in the background by `services/investigation_service.py` (plan Step 8). Replaced the rule-based run |
 | INV-6 | Evaluate / refine hypotheses | 📋 | |
 | INV-7 | Structured reports / remediation recommendations | ✅ | `InvestigationReport`: category, root cause, confidence, evidence, suggested actions |
-| INV-8 | Code / infrastructure / configuration classification | ⚠️ | In the report, from exception type and metrics (plan Step 9). Right in one live run per category (2026-12-12); accuracy is measured in Step 10 |
+| INV-8 | Code / infrastructure / configuration classification | ⚠️ | In the report, from exception type and metrics (plan Step 9). Evals: right in 26 of 27 runs (2026-12-12, [results](../engineering/testing.md#results)) |
 | INV-9 | Confidence gate before remediation | ✅ | `investigation_service.passes_remediation_gate`: other reports end as `needs_review` (plan Step 9) |
 | INV-10 | Token budget per investigation | ✅ | `INVESTIGATION_TOKEN_BUDGET`, enforced in the agent graph |
 
@@ -74,7 +74,7 @@ Maps README capabilities ([requirements](requirements.md) IDs) to the code as of
 
 | Req | Capability | Status |
 |---|---|---|
-| EVAL-1…3 | Scenario set, scorecard, naive baseline | 📋 plan Step 10 |
+| EVAL-1…3 | Scenario set, scorecard, naive baseline | ✅ `backend/evals/` (plan Step 10): 9 scenarios; the graph-guided agent does not beat the baseline yet ([results](../engineering/testing.md#results)) |
 | EVAL-4 | Fix success via hidden tests | 📋 plan Step 15 |
 | EVAL-5 | Metrics summary API | 📋 plan Step 11 |
 

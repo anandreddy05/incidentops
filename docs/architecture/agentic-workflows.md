@@ -35,7 +35,7 @@ Observations that matter for later steps:
 - Output tokens include the model's reasoning: a single tool call cost about 180 output tokens. Token budgets (Step 8) must count `output_tokens`, not visible text length.
 - Text content can start with a newline; strip it before storing.
 - The default output cap (2,048 tokens) includes reasoning, so a long reasoning trace leaves empty content with `finish_reason: length`. Step 6 summaries bind `max_tokens` and `reasoning_effort="low"` per call ([knowledge-graph.md](knowledge-graph.md#summaries-step-6)); the investigation agent does the same and asks again after an empty reply.
-- Classification depends on the prompt: with a bare one-line prompt, an exploratory probe labelled a `ConnectionRefusedError` as `code`; with the incident details and explicit categories it chose `infrastructure`. The investigation prompt (Steps 8–9) must describe the categories, and evals (Step 10) measure this.
+- Classification depends on the prompt: with a bare one-line prompt, an exploratory probe labelled a `ConnectionRefusedError` as `code`; with the incident details and explicit categories it chose `infrastructure`. The investigation prompt describes the categories; in the evals 26 of 27 were right.
 
 If Sarvam later fails these checks, switch through `LLM_PROVIDER` (OpenAI is already wired) and re-run the live tests.
 
@@ -90,7 +90,7 @@ flowchart LR
 
 An unknown symbol ID is an error, not an empty result. A list tool without results answers "No results": LangGraph passes an empty list through as message content, which Sarvam rejects. Without Neo4j the run continues: the graph tools return an error that points to `grep_repository`.
 
-**Tiered reading.** The prompt and tool design push the agent to start from the stack frames, read overviews (tier 1–2) of the frames and their neighbors, and call `read_symbol_source` only for the few symbols it suspects. Neighbor tools never return source. This is the main lever on token cost and latency; evals compare it with a naive grep + whole-file baseline.
+**Tiered reading.** The prompt and tool design push the agent to start from the stack frames, read overviews (tier 1–2) of the frames and their neighbors, and call `read_symbol_source` only for the few symbols it suspects. Neighbor tools never return source. It is meant to be the main lever on token cost and latency. The [evals](../engineering/testing.md#results) do not confirm that on the lab: a naive grep + whole-file baseline is as accurate and uses fewer tokens, because the lab's files are very small.
 
 **Limits.** Enforced in the graph, from its own state:
 
@@ -103,11 +103,13 @@ An unknown symbol ID is an error, not an empty result. A list tool without resul
 |---|---|
 | `category` | `code` · `infrastructure` · `configuration` · `unknown` |
 | `root_cause` | One or two sentences |
-| `confidence` | 0–1, the model's own estimate; not calibrated until the evals (Step 10) |
+| `confidence` | 0–1, the model's own estimate; not calibrated: wrong root causes in the evals had 0.95 or more |
 | `evidence[]` | `kind` (`code`/`event`/`metric`), `symbol_id`, `event_id` or `metric` (such as `during_incident.error_rate`), `file`, `line`, `note`. For `code`, the first item is the function to change |
 | `suggested_actions[]` | Short actionable steps |
 
 **Evidence check.** The backend looks up every cited symbol (in the graph, at that file and line) and event (of this incident), and checks that a cited metric was returned to the agent in this run, and stores the result as `verified`. For metrics it also stores the `value` Prometheus reported. This catches invented and mistyped references. It does not confirm the `note`, which stays the LLM's claim. The stored report also has `stop_reason`: `finished`, `token_budget` or `step_limit`.
+
+**Variants.** `investigation_service.AgentSetup` replaces the metrics source, the tools and the system prompt of a run. Only the evals use it: fixture metrics, and the naive baseline, which swaps `PROMPT_STEPS`, the part of the prompt that names the tools.
 
 **Errors.** Tool errors go back to the agent as tool messages. LLM errors are retried twice with backoff, then the run fails.
 
@@ -158,7 +160,7 @@ await graph.ainvoke(state, config={"callbacks": [recorder]})
 - **Truncation:** input and output are cut to 4,000 characters in the middle, keeping the system prompt and the newest messages.
 - **Errors:** raised errors are recorded even when the graph turns them into tool messages. A call to a tool that does not exist never runs, so it has no tool step; it is visible in the LLM step's output.
 
-Aggregates will feed the metrics API (Step 11) and the evals (Step 10).
+The evals (Step 10) read tokens and tool calls from these rows; aggregates will feed the metrics API (Step 11).
 
 ### Open items to verify early
 

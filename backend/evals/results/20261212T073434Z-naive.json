@@ -1,0 +1,2060 @@
+{
+  "agent": "naive",
+  "started_at": "2026-12-12T07:34:34+00:00",
+  "model": "sarvam/sarvam-105b",
+  "token_budget": 60000,
+  "incidentops_commit": "ae93c33",
+  "lab_commit": "b67aced",
+  "repeat": 3,
+  "scorecard": {
+    "runs": 27,
+    "failed": 0,
+    "category": {
+      "correct": 27,
+      "total": 27
+    },
+    "file": {
+      "correct": 15,
+      "total": 18
+    },
+    "function": {
+      "correct": 13,
+      "total": 18
+    },
+    "tokens_mean": 17526,
+    "tokens_p50": 14695,
+    "tokens_p95": 33679,
+    "input_tokens_total": 404011,
+    "output_tokens_total": 69204,
+    "cost_usd_total": 0.0,
+    "latency_ms_p50": 6375,
+    "latency_ms_p95": 15147
+  },
+  "runs": [
+    {
+      "scenario": "cart-missing-return",
+      "investigation_id": "a6376e09-83ce-4946-999c-fffb8f8846a7",
+      "status": "completed",
+      "expected": {
+        "category": "code",
+        "file": "backend/src/incidentops_lab_api/services/cart_service.py",
+        "function": "get_or_create_cart"
+      },
+      "category": "code",
+      "file": "backend/src/incidentops_lab_api/services/cart_service.py",
+      "function": "get_or_create_cart",
+      "category_correct": true,
+      "file_correct": true,
+      "function_correct": true,
+      "confidence": 0.95,
+      "root_cause": "In get_or_create_cart() in backend/src/incidentops_lab_api/services/cart_service.py, after creating and refreshing a new Cart, the function does not return it, so it returns None. add_item_to_cart() then dereferences cart.id, causing AttributeError: 'NoneType' object has no attribute 'id'.",
+      "report": {
+        "evidence": [
+          {
+            "kind": "code",
+            "note": "get_or_create_cart does not return the newly created cart after commit/refresh",
+            "symbol_id": "incidentops_lab_api.services.cart_service:get_or_create_cart",
+            "file": "backend/src/incidentops_lab_api/services/cart_service.py",
+            "line": 33,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "add_item_to_cart dereferences cart.id on line 54 before checking if cart is None",
+            "symbol_id": null,
+            "file": "backend/src",
+            "line": null,
+            "event_id": null,
+            "metric": null,
+            "verified": false,
+            "value": null
+          }
+        ],
+        "suggested_actions": [
+          "Add a return cart statement at the end of get_or_create_cart() in backend/src/incidentops_lab_api/services/cart_service.py"
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 16408,
+      "output_tokens": 2752,
+      "cost_usd": 0.0,
+      "latency_ms": 7515,
+      "llm_calls": 4,
+      "tools": [
+        "get_incident_events",
+        "read_file",
+        "read_file",
+        "read_file"
+      ]
+    },
+    {
+      "scenario": "cart-missing-return",
+      "investigation_id": "d00fd81e-0d92-434c-b3aa-126df73d8e66",
+      "status": "completed",
+      "expected": {
+        "category": "code",
+        "file": "backend/src/incidentops_lab_api/services/cart_service.py",
+        "function": "get_or_create_cart"
+      },
+      "category": "code",
+      "file": "backend/src/incidentops_lab_api/services/cart_service.py",
+      "function": null,
+      "category_correct": true,
+      "file_correct": true,
+      "function_correct": false,
+      "confidence": 0.95,
+      "root_cause": "In backend/src/incidentops_lab_api/services/cart_service.py, the get_or_create_cart function creates a new cart but returns None because it lacks a return statement after db.refresh(cart). The returned None is then passed as the cart argument to add_item_to_cart, which tries to access cart.id and raises AttributeError: 'NoneType' object has no attribute 'id'.",
+      "report": {
+        "evidence": [
+          {
+            "kind": "code",
+            "note": "get_or_create_cart in cart_service.py creates a cart, commits and refreshes it, but does not return it, causing the caller to receive None",
+            "symbol_id": null,
+            "file": "backend/src/incidentops_lab_api/services/cart_service.py",
+            "line": 34,
+            "event_id": null,
+            "metric": null,
+            "verified": false,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "The exception stack frame points to add_item_to_cart line 54 where cart.id is accessed on the None cart object",
+            "symbol_id": "incidentops_lab_api.services.cart_service:add_item_to_cart",
+            "file": "backend/src/incidentops_lab_api/services/cart_service.py",
+            "line": 54,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "event",
+            "note": "The incident event shows an AttributeError with message 'NoneType' object has no attribute 'id' on POST /api/v1/cart/items",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": "c7fe3df8-bbb7-4dcd-a30f-77a789937926",
+            "metric": null,
+            "verified": true,
+            "value": null
+          }
+        ],
+        "suggested_actions": [
+          "Add return cart at the end of get_or_create_cart in backend/src/incidentops_lab_api/services/cart_service.py"
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 16325,
+      "output_tokens": 3939,
+      "cost_usd": 0.0,
+      "latency_ms": 8919,
+      "llm_calls": 4,
+      "tools": [
+        "get_incident_events",
+        "read_file",
+        "read_file",
+        "read_file"
+      ]
+    },
+    {
+      "scenario": "cart-missing-return",
+      "investigation_id": "4b80eebf-6154-4a6b-bb21-dce05a16aa7a",
+      "status": "completed",
+      "expected": {
+        "category": "code",
+        "file": "backend/src/incidentops_lab_api/services/cart_service.py",
+        "function": "get_or_create_cart"
+      },
+      "category": "code",
+      "file": "backend/src/incidentops_lab_api/services/cart_service.py",
+      "function": "add_item_to_cart",
+      "category_correct": true,
+      "file_correct": true,
+      "function_correct": false,
+      "confidence": 0.95,
+      "root_cause": "In `backend/src/incidentops_lab_api/services/cart_service.py`, the `get_or_create_cart` function creates a new `Cart` record, commits and refreshes it, but does not return the `cart` variable. When no existing cart is found, downstream callers receive `None`, causing `AttributeError: 'NoneType' object has no attribute 'id'` in `add_item_to_cart`.",
+      "report": {
+        "evidence": [
+          {
+            "kind": "code",
+            "note": "The exception stack frame points to `backend/src/incidentops_lab_api/services/cart_service.py:54` inside `add_item_to_cart`, where `cart.id` is accessed.",
+            "symbol_id": "incidentops_lab_api.services.cart_service:add_item_to_cart",
+            "file": "backend/src/incidentops_lab_api/services/cart_service.py",
+            "line": 54,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "`get_or_create_cart` (lines 18-34) handles the 'not found' branch by creating `cart = Cart(user_id=user_id)`, adding, committing, refreshing, but has no `return cart` statement.",
+            "symbol_id": null,
+            "file": "backend/src/incidentops_lab_api/services/cart_service.py",
+            "line": null,
+            "event_id": null,
+            "metric": null,
+            "verified": false,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "The route `add_cart_item` in `backend/src/incidentops_lab_api/api/routes/cart.py` calls `get_or_create_cart` and passes its result directly as the `cart` argument to `add_item_to_cart`.",
+            "symbol_id": "incidentops_lab_api.api.routes.cart:add_cart_item",
+            "file": "backend/src/incidentops_lab_api/api/routes/cart.py",
+            "line": 45,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          }
+        ],
+        "suggested_actions": [
+          "Add `return cart` at the end of the `get_or_create_cart` function in `backend/src/incidentops_lab_api/services/cart_service.py` after `await db.refresh(cart)`.",
+          "Deploy the fix and verify with a regression test that a POST to `/api/v1/cart/items` for a new user no longer returns 500."
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 21513,
+      "output_tokens": 4887,
+      "cost_usd": 0.0,
+      "latency_ms": 13405,
+      "llm_calls": 5,
+      "tools": [
+        "get_incident_events",
+        "read_file",
+        "read_file",
+        "read_file"
+      ]
+    },
+    {
+      "scenario": "checkout-oversell",
+      "investigation_id": "82cfbf71-405c-4c36-972e-e981337d2810",
+      "status": "completed",
+      "expected": {
+        "category": "code",
+        "file": "backend/src/incidentops_lab_api/services/order_service.py",
+        "function": "checkout"
+      },
+      "category": "code",
+      "file": "backend/src/incidentops_lab_api/services/order_service.py",
+      "function": "checkout",
+      "category_correct": true,
+      "file_correct": true,
+      "function_correct": true,
+      "confidence": 0.95,
+      "root_cause": "In backend/src/incidentops_lab_api/services/order_service.py, the checkout() function deducts stock_quantity without first verifying that the product has enough stock. This causes the stock_quantity to become -1, violating the database check constraint ck_products_stock_nonnegative and raising IntegrityError on commit.",
+      "report": {
+        "evidence": [
+          {
+            "kind": "code",
+            "note": "The checkout function in order_service.py validates product.is_active but never checks stock_quantity against cart_item.quantity before deducting.",
+            "symbol_id": "incidentops_lab_api.services.order_service:checkout",
+            "file": "backend/src/incidentops_lab_api/services/order_service.py",
+            "line": 50,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "Line 106 performs unconditional stock deduction: product.stock_quantity -= cart_item.quantity, which can produce negative values.",
+            "symbol_id": "incidentops_lab_api.services.order_service:checkout",
+            "file": "backend/src/incidentops_lab_api/services/order_service.py",
+            "line": 106,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "event",
+            "note": "The exception is sqlalchemy.exc.IntegrityError with psycopg.errors.CheckViolation on ck_products_stock_nonnegative, with the failing row showing stock_quantity=-1 for product ID 23ad0b44-1089-4305-b311-2709de3d72a8.",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": "6d1f1037-d6d6-4fd2-8426-431230d32aae",
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "The stack trace shows the error raised inside checkout() at line 114 (await db.commit()), after the stock deduction and cart deletion.",
+            "symbol_id": "incidentops_lab_api.services.order_service:checkout",
+            "file": "backend/src/incidentops_lab_api/services/order_service.py",
+            "line": 114,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          }
+        ],
+        "suggested_actions": [
+          "Add a stock availability check in the checkout validation loop (before line 106) to ensure product.stock_quantity >= cart_item.quantity, raising a ValueError if insufficient stock.",
+          "Consider adding an explicit initial SELECT with FOR UPDATE that also locks the stock_quantity row, or use a conditional UPDATE to avoid race conditions."
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 11531,
+      "output_tokens": 3164,
+      "cost_usd": 0.0,
+      "latency_ms": 9863,
+      "llm_calls": 4,
+      "tools": [
+        "get_incident_events",
+        "grep_repository",
+        "read_file"
+      ]
+    },
+    {
+      "scenario": "checkout-oversell",
+      "investigation_id": "fb85e165-bd97-4c67-ad38-4d46bdd01ec3",
+      "status": "completed",
+      "expected": {
+        "category": "code",
+        "file": "backend/src/incidentops_lab_api/services/order_service.py",
+        "function": "checkout"
+      },
+      "category": "code",
+      "file": "backend/src/incidentops_lab_api/services/order_service.py",
+      "function": "checkout",
+      "category_correct": true,
+      "file_correct": true,
+      "function_correct": true,
+      "confidence": 0.95,
+      "root_cause": "In backend/src/incidentops_lab_api/services/order_service.py the checkout() function validates product existence but never checks stock_quantity before deducting it. When payment succeeds, the code subtracts cart_item.quantity directly from the in-memory product.stock_quantity, which can become negative and violates the ck_products_stock_nonnegative check constraint on commit, causing IntegrityError.",
+      "report": {
+        "evidence": [
+          {
+            "kind": "event",
+            "note": "HTTP 500 with psycopg.errors.CheckViolation on ck_products_stock_nonnegative; failing row shows stock_quantity = -1 for product 23ad0b44-1089-4305-b311-2709de3d72a8.",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": "40272e7b-2330-419d-8ff1-2626d754c633",
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "The innermost frame raising the exception is checkout() at order_service.py:114 (await db.commit()).",
+            "symbol_id": "incidentops_lab_api.services.order_service:checkout",
+            "file": "backend/src/incidentops_lab_api/services/order_service.py",
+            "line": 114,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "Lines 50-54 validate product existence and activity but do not inspect stock_quantity; lines 104-106 deduct stock without any availability check.",
+            "symbol_id": "incidentops_lab_api.services.order_service:checkout",
+            "file": "backend/src/incidentops_lab_api/services/order_service.py",
+            "line": 104,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          }
+        ],
+        "suggested_actions": [
+          "Add a stock-availability guard before deducting stock in checkout(): verify product.stock_quantity >= cart_item.quantity and raise ValueError if not.",
+          "Consider moving stock deduction into the same atomic transaction as order creation to avoid partial state if multiple concurrent checkouts occur."
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 10846,
+      "output_tokens": 2730,
+      "cost_usd": 0.0,
+      "latency_ms": 9316,
+      "llm_calls": 4,
+      "tools": [
+        "get_incident_events",
+        "read_file"
+      ]
+    },
+    {
+      "scenario": "checkout-oversell",
+      "investigation_id": "35927983-c4c7-432f-9b62-5cdb67af566a",
+      "status": "completed",
+      "expected": {
+        "category": "code",
+        "file": "backend/src/incidentops_lab_api/services/order_service.py",
+        "function": "checkout"
+      },
+      "category": "code",
+      "file": "backend/src/incidentops_lab_api/services/order_service.py",
+      "function": "checkout",
+      "category_correct": true,
+      "file_correct": true,
+      "function_correct": true,
+      "confidence": 0.95,
+      "root_cause": "In backend/src/incidentops_lab_api/services/order_service.py, the checkout function validates product existence and active status but never checks that sufficient stock is available before deducting it, causing stock_quantity to become negative and violate the ck_products_stock_nonnegative check constraint.",
+      "report": {
+        "evidence": [
+          {
+            "kind": "event",
+            "note": "The exception event shows a CheckViolation on products.stock_quantity = -1, violating ck_products_stock_nonnegative.",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": "ae38a273-409f-49d4-90d0-b9d35083eb19",
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "The stack frame points to order_service.py function checkout at line 114 where db.commit() is called after stock has been blindly subtracted.",
+            "symbol_id": "incidentops_lab_api.services.order_service:checkout",
+            "file": "backend/src/incidentops_lab_api/services/order_service.py",
+            "line": 114,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "Lines 50-54 validate product existence and is_active but do not check stock_quantity against cart_item.quantity.",
+            "symbol_id": "incidentops_lab_api.services.order_service:checkout",
+            "file": "backend/src/incidentops_lab_api/services/order_service.py",
+            "line": 50,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "Lines 104-106 deduct stock without any prior availability check: product.stock_quantity -= cart_item.quantity can produce negative values.",
+            "symbol_id": "incidentops_lab_api.services.order_service:checkout",
+            "file": "backend/src/incidentops_lab_api/services/order_service.py",
+            "line": 104,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          }
+        ],
+        "suggested_actions": [
+          "Add a stock availability check inside the validation loop (around line 50) ensuring product.stock_quantity >= cart_item.quantity before proceeding.",
+          "Consider returning an HTTP 409_CONFLICT if stock is insufficient, similar to the existing ValueError handling for empty carts or inactive products."
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 12447,
+      "output_tokens": 2580,
+      "cost_usd": 0.0,
+      "latency_ms": 9082,
+      "llm_calls": 4,
+      "tools": [
+        "get_incident_events",
+        "read_file",
+        "read_file"
+      ]
+    },
+    {
+      "scenario": "checkout-wrong-attribute",
+      "investigation_id": "11725eb3-c4cb-4bbe-bd25-0243a79ebcc9",
+      "status": "completed",
+      "expected": {
+        "category": "code",
+        "file": "backend/src/incidentops_lab_api/services/order_service.py",
+        "function": "checkout"
+      },
+      "category": "code",
+      "file": "backend/src/incidentops_lab_api/models/product.py",
+      "function": null,
+      "category_correct": true,
+      "file_correct": false,
+      "function_correct": false,
+      "confidence": 0.95,
+      "root_cause": "In backend/src/incidentops_lab_api/services/order_service.py line 83, the checkout function accesses product.unit_price, but the Product SQLAlchemy model only defines a price column, causing an AttributeError.",
+      "report": {
+        "evidence": [
+          {
+            "kind": "code",
+            "note": "The Product model (models/product.py) defines a price column (Numeric(10,2)) but does not define unit_price.",
+            "symbol_id": null,
+            "file": "backend/src/incidentops_lab_api/models/product.py",
+            "line": null,
+            "event_id": null,
+            "metric": null,
+            "verified": false,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "Line 83 in order_service.py accesses product.unit_price when constructing OrderItem, leading to the AttributeError.",
+            "symbol_id": "incidentops_lab_api.services.order_service:checkout",
+            "file": "backend/src/incidentops_lab_api/services/order_service.py",
+            "line": 83,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          }
+        ],
+        "suggested_actions": [
+          "Replace product.unit_price with product.price in backend/src/incidentops_lab_api/services/order_service.py line 83.",
+          "Verify the OrderItem schema accepts a price-named field or rename it consistently."
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 18054,
+      "output_tokens": 1363,
+      "cost_usd": 0.0,
+      "latency_ms": 4499,
+      "llm_calls": 5,
+      "tools": [
+        "get_incident_events",
+        "read_file",
+        "read_file",
+        "read_file"
+      ]
+    },
+    {
+      "scenario": "checkout-wrong-attribute",
+      "investigation_id": "89240993-a90e-4aa2-855b-4ee94abe139e",
+      "status": "completed",
+      "expected": {
+        "category": "code",
+        "file": "backend/src/incidentops_lab_api/services/order_service.py",
+        "function": "checkout"
+      },
+      "category": "code",
+      "file": "backend/src/incidentops_lab_api/services/order_service.py",
+      "function": "checkout",
+      "category_correct": true,
+      "file_correct": true,
+      "function_correct": true,
+      "confidence": 0.95,
+      "root_cause": "In backend/src/incidentops_lab_api/services/order_service.py line 83, the checkout() function accesses product.unit_price, but the Product model defines the price field as product.price, not product.unit_price. This attribute error occurs when creating OrderItem snapshots during checkout.",
+      "report": {
+        "evidence": [
+          {
+            "kind": "code",
+            "note": "The innermost stack frame shows the AttributeError raised at order_service.py:83 in function checkout.",
+            "symbol_id": "incidentops_lab_api.services.order_service:checkout",
+            "file": "backend/src/incidentops_lab_api/services/order_service.py",
+            "line": 83,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "The Product model (backend/src/incidentops_lab_api/models/product.py) defines the price column as 'price: Mapped[Decimal]', with no 'unit_price' attribute.",
+            "symbol_id": "incidentops_lab_api.models.product:Product",
+            "file": "backend/src/incidentops_lab_api/models/product.py",
+            "line": 54,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "The OrderItem model (backend/src/incidentops_lab_api/models/order_item.py) does define a unit_price column, confirming the name should be on OrderItem, not Product.",
+            "symbol_id": "incidentops_lab_api.models.order_item:OrderItem",
+            "file": "backend/src/incidentops_lab_api/models/order_item.py",
+            "line": 63,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          }
+        ],
+        "suggested_actions": [
+          "Fix the attribute name in order_service.py line 83 from product.unit_price to product.price.",
+          "Add a test or review to catch similar attribute mismatches between Product and OrderItem models."
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 20553,
+      "output_tokens": 1554,
+      "cost_usd": 0.0,
+      "latency_ms": 5086,
+      "llm_calls": 6,
+      "tools": [
+        "get_incident_events",
+        "read_file",
+        "grep_repository",
+        "read_file"
+      ]
+    },
+    {
+      "scenario": "checkout-wrong-attribute",
+      "investigation_id": "804bde71-0321-4a1f-8931-7557448d8b90",
+      "status": "completed",
+      "expected": {
+        "category": "code",
+        "file": "backend/src/incidentops_lab_api/services/order_service.py",
+        "function": "checkout"
+      },
+      "category": "code",
+      "file": "backend/src/incidentops_lab_api/services/order_service.py",
+      "function": "checkout",
+      "category_correct": true,
+      "file_correct": true,
+      "function_correct": true,
+      "confidence": 0.95,
+      "root_cause": "In backend/src/incidentops_lab_api/services/order_service.py line 83, the checkout function accesses product.unit_price when creating OrderItem objects. However, the Product model (backend/src/incidentops_lab_api/models/product.py) defines the price column as price, not unit_price. This mismatch causes the AttributeError: 'Product' object has no attribute 'unit_price'.",
+      "report": {
+        "evidence": [
+          {
+            "kind": "code",
+            "note": "The checkout function in order_service.py line 83 uses product.unit_price to populate unit_price in OrderItem.",
+            "symbol_id": "incidentops_lab_api.services.order_service:checkout",
+            "file": "backend/src/incidentops_lab_api/services/order_service.py",
+            "line": 83,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "The Product model in product.py defines price as a Numeric column but does not define a unit_price attribute.",
+            "symbol_id": null,
+            "file": "backend/src/incidentops_lab_api/models/product.py",
+            "line": null,
+            "event_id": null,
+            "metric": null,
+            "verified": false,
+            "value": null
+          }
+        ],
+        "suggested_actions": [
+          "Change product.unit_price to product.price on line 83 of order_service.py."
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 17249,
+      "output_tokens": 1241,
+      "cost_usd": 0.0,
+      "latency_ms": 3820,
+      "llm_calls": 5,
+      "tools": [
+        "get_incident_events",
+        "grep_repository",
+        "read_file",
+        "read_file"
+      ]
+    },
+    {
+      "scenario": "database-down",
+      "investigation_id": "d8ee1807-015a-413a-b683-83dd9f95c7cd",
+      "status": "needs_review",
+      "expected": {
+        "category": "infrastructure",
+        "file": null,
+        "function": null
+      },
+      "category": "infrastructure",
+      "file": null,
+      "function": null,
+      "category_correct": true,
+      "file_correct": null,
+      "function_correct": null,
+      "confidence": 0.95,
+      "root_cause": "The PostgreSQL database connection timed out (psycopg.errors.ConnectionTimeout), causing the incidentops-lab API to fail when querying products. The service itself remained up, but its database dependency was unresponsive, leading to a 10-second p95 latency spike and 100% error rate.",
+      "report": {
+        "evidence": [
+          {
+            "kind": "event",
+            "note": "The single event shows HTTP 500 with exception type sqlalchemy.exc.OperationalError and message (psycopg.errors.ConnectionTimeout) connection timeout expired during a GET /api/v1/products request.",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": "7c8b834a-d0e8-4b8f-b766-d7692e6d2661",
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "metric",
+            "note": "before_incident p95_latency_seconds was 0.093 and error_rate was 0.0; during_incident p95_latency_seconds jumped to 10.0 and error_rate reached 1.0.",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": null,
+            "metric": "during_incident.p95_latency_seconds",
+            "verified": true,
+            "value": 10.0
+          },
+          {
+            "kind": "metric",
+            "note": "target_up remained true and up_ratio remained 1.0 during the incident, confirming the API service itself was healthy and reachable.",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": null,
+            "metric": "during_incident.target_up",
+            "verified": true,
+            "value": true
+          }
+        ],
+        "suggested_actions": [
+          "Check PostgreSQL uptime, connection pool health, and slow query logs at the time of 2026-12-12T07:35:51Z.",
+          "Verify network latency and any recent database maintenance or scaling events.",
+          "Review API connection pool settings and consider adding retries or circuit breakers for database calls."
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 6798,
+      "output_tokens": 1385,
+      "cost_usd": 0.0,
+      "latency_ms": 4166,
+      "llm_calls": 4,
+      "tools": [
+        "get_incident_events",
+        "query_metrics"
+      ]
+    },
+    {
+      "scenario": "database-down",
+      "investigation_id": "95f706f0-44e7-4622-b9f0-ac264d15bfbb",
+      "status": "needs_review",
+      "expected": {
+        "category": "infrastructure",
+        "file": null,
+        "function": null
+      },
+      "category": "infrastructure",
+      "file": null,
+      "function": null,
+      "category_correct": true,
+      "file_correct": null,
+      "function_correct": null,
+      "confidence": 0.95,
+      "root_cause": "The PostgreSQL database connection used by incidentops-lab timed out, causing sqlalchemy.exc.OperationalError (psycopg.errors.ConnectionTimeout). The service itself remained up, but its dependency on the database was unreachable or overloaded.",
+      "report": {
+        "evidence": [
+          {
+            "kind": "event",
+            "note": "GET /api/v1/products returned HTTP 500 with sqlalchemy.exc.OperationalError: psycopg.errors.ConnectionTimeout",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": "496c143a-4ddc-4f6f-bd3c-b7f9283dbce9",
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "metric",
+            "note": "During the incident the service stayed up (target_up=true, up_ratio=1.0) but error_rate jumped to 1.0 and p95_latency rose to 10s, indicating the API was reachable but database calls failed",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": null,
+            "metric": "during_incident.error_rate",
+            "verified": true,
+            "value": 1.0
+          },
+          {
+            "kind": "metric",
+            "note": "Before the incident p95_latency was 0.093s and there were zero server errors, confirming normal operation before the timeout",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": null,
+            "metric": "before_incident.p95_latency_seconds",
+            "verified": true,
+            "value": 0.093
+          }
+        ],
+        "suggested_actions": [
+          "Check the PostgreSQL database host, port, and network connectivity for incidentops-lab",
+          "Review database connection pool settings and timeout values in the incidentops-lab configuration",
+          "Verify if the database is overloaded, restarting, or experiencing connection limits",
+          "Check recent infrastructure changes or deployments that may have affected database availability"
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 6720,
+      "output_tokens": 1583,
+      "cost_usd": 0.0,
+      "latency_ms": 5038,
+      "llm_calls": 4,
+      "tools": [
+        "get_incident_events",
+        "query_metrics"
+      ]
+    },
+    {
+      "scenario": "database-down",
+      "investigation_id": "d42a74a9-c9bb-4580-a467-ccc92267e8f5",
+      "status": "needs_review",
+      "expected": {
+        "category": "infrastructure",
+        "file": null,
+        "function": null
+      },
+      "category": "infrastructure",
+      "file": null,
+      "function": null,
+      "category_correct": true,
+      "file_correct": null,
+      "function_correct": null,
+      "confidence": 0.9,
+      "root_cause": "The PostgreSQL database is timing out on connections, causing all requests to the /api/v1/products endpoint to fail with a ConnectionTimeout. The service itself remains up (target_up=true) but cannot reach the database.",
+      "report": {
+        "evidence": [
+          {
+            "kind": "event",
+            "note": "HTTP 500 on GET /api/v1/products with psycopg.errors.ConnectionTimeout",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": "2e610210-45a4-40f5-8a38-d5a9a8b89a3a",
+            "metric": null,
+            "verified": false,
+            "value": null
+          },
+          {
+            "kind": "metric",
+            "note": "p95_latency_seconds spiked to 10.0s during the incident (baseline 0.093s), indicating slow database response",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": null,
+            "metric": "during_incident.p95_latency_seconds",
+            "verified": true,
+            "value": 10.0
+          },
+          {
+            "kind": "metric",
+            "note": "error_rate reached 1.0 during the incident with target_up=true, confirming the service is up but dependent database is failing",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": null,
+            "metric": "during_incident.error_rate",
+            "verified": true,
+            "value": 1.0
+          }
+        ],
+        "suggested_actions": [
+          "Check PostgreSQL instance status and connectivity from the API host",
+          "Review database connection pool configuration and max_connections",
+          "Check for recent database restarts, spikes in load, or network issues"
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 6836,
+      "output_tokens": 1581,
+      "cost_usd": 0.0,
+      "latency_ms": 4053,
+      "llm_calls": 4,
+      "tools": [
+        "get_incident_events",
+        "query_metrics"
+      ]
+    },
+    {
+      "scenario": "database-too-many-connections",
+      "investigation_id": "395f89a1-14e3-4908-aaaf-109b909c154c",
+      "status": "needs_review",
+      "expected": {
+        "category": "infrastructure",
+        "file": null,
+        "function": null
+      },
+      "category": "infrastructure",
+      "file": null,
+      "function": null,
+      "category_correct": true,
+      "file_correct": null,
+      "function_correct": null,
+      "confidence": 0.95,
+      "root_cause": "The PostgreSQL database at 127.0.0.1:5499 rejected new connections because the maximum number of clients was already reached (FATAL: sorry, too many clients already). The incidentops-lab service was healthy and running, but its database dependency was unable to accept additional connections.",
+      "report": {
+        "evidence": [
+          {
+            "kind": "event",
+            "note": "HTTP 500 error on GET /api/v1/products with exception sqlalchemy.exc.OperationalError containing psycopg.OperationalError: connection to server at 127.0.0.1, port 5499 failed: FATAL: sorry, too many clients already",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": "2c084211-5c0e-4469-ac08-c2775087eb8e",
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "metric",
+            "note": "During the incident target_up was true and up_ratio was 1.0, indicating the service itself was running; error_rate spiked to 0.6292 with 151 server errors, consistent with dependency failure",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": null,
+            "metric": "during_incident.error_rate",
+            "verified": true,
+            "value": 0.6292
+          }
+        ],
+        "suggested_actions": [
+          "Check the PostgreSQL server configuration for max_connections and increase it if this is a legitimate traffic spike",
+          "Review active database connections to identify and close stale or leaked connections",
+          "Consider connection pooling (e.g., SQLAlchemy pool_size, pool_timeout) to reduce the number of direct client connections",
+          "Monitor database connection counts during peak load to prevent recurrence"
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 6900,
+      "output_tokens": 1473,
+      "cost_usd": 0.0,
+      "latency_ms": 5573,
+      "llm_calls": 4,
+      "tools": [
+        "get_incident_events",
+        "query_metrics"
+      ]
+    },
+    {
+      "scenario": "database-too-many-connections",
+      "investigation_id": "c28f61d0-ab4d-4dfe-bc6c-003b82ad8796",
+      "status": "needs_review",
+      "expected": {
+        "category": "infrastructure",
+        "file": null,
+        "function": null
+      },
+      "category": "infrastructure",
+      "file": null,
+      "function": null,
+      "category_correct": true,
+      "file_correct": null,
+      "function_correct": null,
+      "confidence": 0.95,
+      "root_cause": "The PostgreSQL database server at 127.0.0.1:5499 rejected the application's connection attempts because it had reached its maximum client connections limit (FATAL: sorry, too many clients already). This caused the application to fail with sqlalchemy.exc.OperationalError on the /api/v1/products endpoint.",
+      "report": {
+        "evidence": [
+          {
+            "kind": "event",
+            "note": "HTTP 500 with psycopg.OperationalError on /api/v1/products because connection to 127.0.0.1:5499 was refused: too many clients already.",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": "4658a7b7-6aa6-433b-ab52-ee71795a98986",
+            "metric": null,
+            "verified": false,
+            "value": null
+          },
+          {
+            "kind": "metric",
+            "note": "During the incident the service remained up (target_up=true, up_ratio=1.0) but error_rate spiked to 0.6292 and server_errors reached 151, confirming the service itself was running but its database dependency was unavailable.",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": null,
+            "metric": "during_incident.error_rate",
+            "verified": true,
+            "value": 0.6292
+          },
+          {
+            "kind": "metric",
+            "note": "p95_latency_seconds increased from 0.093 before_incident to 0.31 during_incident, consistent with connection failures and retries.",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": null,
+            "metric": "during_incident.p95_latency_seconds",
+            "verified": true,
+            "value": 0.31
+          }
+        ],
+        "suggested_actions": [
+          "Check the PostgreSQL server's max_connections setting and current client count (e.g., via pg_stat_activity or pg_settings).",
+          "Reduce the number of concurrent connections by investigating long-running queries or connection leaks.",
+          "Consider increasing max_connections if the workload requires more concurrent clients, after addressing any connection leaks.",
+          "Review application connection pooling configuration (e.g., pool size) to ensure it aligns with the database limit."
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 6965,
+      "output_tokens": 2031,
+      "cost_usd": 0.0,
+      "latency_ms": 6375,
+      "llm_calls": 4,
+      "tools": [
+        "get_incident_events",
+        "query_metrics"
+      ]
+    },
+    {
+      "scenario": "database-too-many-connections",
+      "investigation_id": "329e8d37-5022-4cd9-a182-617e3998d394",
+      "status": "needs_review",
+      "expected": {
+        "category": "infrastructure",
+        "file": null,
+        "function": null
+      },
+      "category": "infrastructure",
+      "file": null,
+      "function": null,
+      "category_correct": true,
+      "file_correct": null,
+      "function_correct": null,
+      "confidence": 0.95,
+      "root_cause": "The PostgreSQL database server at 127.0.0.1:5499 rejected new connections because the maximum client limit was reached, as indicated by 'FATAL: sorry, too many clients already'.",
+      "report": {
+        "evidence": [
+          {
+            "kind": "event",
+            "note": "The HTTP 500 error on GET /api/v1/products is caused by a psycopg.OperationalError stating connection to 127.0.0.1:5499 failed because too many clients are already connected.",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": "e9d0b80b-4886-41e0-9c43-cec13cfdc5d0",
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "metric",
+            "note": "The incidentops-lab-api service remained up (target_up: true, up_ratio: 1.0) during the incident, confirming the application itself did not crash, while error_rate spiked to 0.6292 with 151 server errors out of 240 requests.",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": null,
+            "metric": "during_incident.error_rate",
+            "verified": true,
+            "value": 0.6292
+          }
+        ],
+        "suggested_actions": [
+          "Check the PostgreSQL server configuration for max_connections (or max_clients) and increase it if the workload requires more concurrent database connections.",
+          "Investigate whether connection pooling is properly configured in the application to avoid exhausting database connections.",
+          "Review recent connection growth to identify any leaking or unexpectedly high concurrency that triggered the limit."
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 6923,
+      "output_tokens": 1912,
+      "cost_usd": 0.0,
+      "latency_ms": 5078,
+      "llm_calls": 4,
+      "tools": [
+        "get_incident_events",
+        "query_metrics"
+      ]
+    },
+    {
+      "scenario": "database-wrong-password",
+      "investigation_id": "a7634cb2-011c-42bd-99fb-16f989ba2ea2",
+      "status": "needs_review",
+      "expected": {
+        "category": "configuration",
+        "file": null,
+        "function": null
+      },
+      "category": "configuration",
+      "file": null,
+      "function": null,
+      "category_correct": true,
+      "file_correct": null,
+      "function_correct": null,
+      "confidence": 0.95,
+      "root_cause": "The PostgreSQL database credential for user 'lab' is incorrect or missing, causing connection authentication to fail on 127.0.0.1:5499.",
+      "report": {
+        "evidence": [
+          {
+            "kind": "event",
+            "note": "OperationalError shows password authentication failed for user 'lab' when connecting to 127.0.0.1:5499",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": "dd469d45-4560-40f9-a6c1-58af013514aa",
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "metric",
+            "note": "API target_up is true and up_ratio is 1.0, ruling out service outage; error_rate spiked to 0.9895 with server_errors at 188",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": null,
+            "metric": "during_incident.error_rate",
+            "verified": true,
+            "value": 0.9895
+          }
+        ],
+        "suggested_actions": [
+          "Verify the database password for user 'lab' in the environment configuration or secrets manager",
+          "Check the database connection string and ensure it points to the correct host and port (127.0.0.1:5499)",
+          "Ensure the 'lab' user exists in PostgreSQL and has the correct password",
+          "If the database was recently migrated or restarted, recreate or reset the password for the 'lab' user"
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 6826,
+      "output_tokens": 2169,
+      "cost_usd": 0.0,
+      "latency_ms": 5556,
+      "llm_calls": 4,
+      "tools": [
+        "get_incident_events",
+        "query_metrics"
+      ]
+    },
+    {
+      "scenario": "database-wrong-password",
+      "investigation_id": "beaea767-c797-40e1-96fc-92a55cec5b02",
+      "status": "needs_review",
+      "expected": {
+        "category": "configuration",
+        "file": null,
+        "function": null
+      },
+      "category": "configuration",
+      "file": null,
+      "function": null,
+      "category_correct": true,
+      "file_correct": null,
+      "function_correct": null,
+      "confidence": 0.95,
+      "root_cause": "The PostgreSQL database at 127.0.0.1:5499 rejected the connection because the password for user 'lab' is incorrect or missing.",
+      "report": {
+        "evidence": [
+          {
+            "kind": "event",
+            "note": "HTTP 500 from /api/v1/products with sqlalchemy.exc.OperationalError",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": "f96eb737-2b45-43cc-822f-b55.57cef9f1e2",
+            "metric": null,
+            "verified": false,
+            "value": null
+          },
+          {
+            "kind": "metric",
+            "note": "Service target_up was true with up_ratio 1.0, but error_rate spiked to 0.9895 with 188 server_errors, confirming the app was running but unable to reach its dependency.",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": null,
+            "metric": "during_incident.error_rate",
+            "verified": true,
+            "value": 0.9895
+          }
+        ],
+        "suggested_actions": [
+          "Check the database password in the service environment variables or configuration files for user 'lab'.",
+          "Verify that the PostgreSQL server at 127.0.0.1:5499 accepts connections for user 'lab' with the provided credentials.",
+          "If the password was recently changed, update the application's database URL/credentials accordingly."
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 6914,
+      "output_tokens": 1488,
+      "cost_usd": 0.0,
+      "latency_ms": 5431,
+      "llm_calls": 4,
+      "tools": [
+        "get_incident_events",
+        "query_metrics"
+      ]
+    },
+    {
+      "scenario": "database-wrong-password",
+      "investigation_id": "f849b299-4db3-4a46-b231-94e40c5709c6",
+      "status": "needs_review",
+      "expected": {
+        "category": "configuration",
+        "file": null,
+        "function": null
+      },
+      "category": "configuration",
+      "file": null,
+      "function": null,
+      "category_correct": true,
+      "file_correct": null,
+      "function_correct": null,
+      "confidence": 0.95,
+      "root_cause": "The incidentops-lab API service is configured with invalid database credentials: the PostgreSQL user 'lab' on 127.0.0.1:5499 rejected the provided password, causing all database connections to fail.",
+      "report": {
+        "evidence": [
+          {
+            "kind": "event",
+            "note": "The single event shows a psycopg.OperationalError reporting password authentication failed for user 'lab' connecting to 127.0.0.1:5499.",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": "76ccd058-88b1-4b5b-a599-204731f1caa7",
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "metric",
+            "note": "Target_up is true and up_ratio is 1.0, confirming the API service itself is running; the 0.9895 error rate and 188 server errors originate from failed database connections, not a service outage.",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": null,
+            "metric": "during_incident.error_rate",
+            "verified": true,
+            "value": 0.9895
+          }
+        ],
+        "suggested_actions": [
+          "Verify and update the database password/credentials for user 'lab' in the incidentops-lab service configuration or environment variables.",
+          "Test the PostgreSQL connection on 127.0.0.1:5499 with the corrected credentials.",
+          "Restart the incidentops-lab API service if the credential change requires a reload."
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 6915,
+      "output_tokens": 1631,
+      "cost_usd": 0.0,
+      "latency_ms": 3863,
+      "llm_calls": 4,
+      "tools": [
+        "get_incident_events",
+        "query_metrics"
+      ]
+    },
+    {
+      "scenario": "login-unknown-email",
+      "investigation_id": "ecc20325-add5-4399-be58-11edd2df9535",
+      "status": "completed",
+      "expected": {
+        "category": "code",
+        "file": "backend/src/incidentops_lab_api/services/auth_service.py",
+        "function": "authenticate_user"
+      },
+      "category": "code",
+      "file": "backend/src/incidentops_lab_api/services/auth_service.py",
+      "function": "authenticate_user",
+      "category_correct": true,
+      "file_correct": true,
+      "function_correct": true,
+      "confidence": 0.95,
+      "root_cause": "In backend/src/incidentops_lab_api/services/auth_service.py, the authenticate_user function calls result.scalar_one() on a query that may return no rows, raising sqlalchemy.exc.NoResultFound when the email does not exist. This unhandled exception propagates up to the login route and causes an HTTP 500 instead of returning a proper 401 Unauthorized response.",
+      "report": {
+        "evidence": [
+          {
+            "kind": "event",
+            "note": "HTTP 500 on POST /api/v1/auth/login with exception sqlalchemy.exc.NoResultFound at auth_service.py:43",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": "b0e7d162-e408-4209-b5d6-76e09a4bb66e",
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "The authenticate_user function in auth_service.py executes select(User).where(User.email == email.lower()) and then calls result.scalar_one(), which raises NoResultFound when no user matches the email. The following None check is unreachable.",
+            "symbol_id": "incidentops_lab_api.services.auth_service:authenticate_user",
+            "file": "backend/src/incidentops_lab_api/services/auth_service.py",
+            "line": 43,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          }
+        ],
+        "suggested_actions": [
+          "Replace result.scalar_one() with result.scalar_one_or_none() or check result.scalar_result() to safely handle missing rows.",
+          "Add an explicit try/except for sqlalchemy.exc.NoResultFound in authenticate_user and return None so the login route can raise HTTP 401 as intended.",
+          "Review other uses of scalar_one() in the codebase for similar unhandled NoResultFound risk."
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 9195,
+      "output_tokens": 2151,
+      "cost_usd": 0.0,
+      "latency_ms": 5922,
+      "llm_calls": 4,
+      "tools": [
+        "get_incident_events",
+        "read_file",
+        "read_file"
+      ]
+    },
+    {
+      "scenario": "login-unknown-email",
+      "investigation_id": "4e055bb0-1194-49cb-b33a-9fb2820e9cb9",
+      "status": "completed",
+      "expected": {
+        "category": "code",
+        "file": "backend/src/incidentops_lab_api/services/auth_service.py",
+        "function": "authenticate_user"
+      },
+      "category": "code",
+      "file": "backend/src/incidentops_lab_api/services/auth_service.py",
+      "function": "authenticate_user",
+      "category_correct": true,
+      "file_correct": true,
+      "function_correct": true,
+      "confidence": 0.95,
+      "root_cause": "In backend/src/incidentops_lab_api/services/auth_service.py, the authenticate_user function uses result.scalar_one() on a SELECT query that may return zero rows, which raises sqlalchemy.exc.NoResultFound; the subsequent None check is dead code because scalar_one never returns None, so the exception propagates as an unhandled HTTP 500.",
+      "report": {
+        "evidence": [
+          {
+            "kind": "code",
+            "note": "authenticate_user calls result.scalar_one() on a query that can return no rows, raising NoResultFound",
+            "symbol_id": "incidentops_lab_api.services.auth_service:authenticate_user",
+            "file": "backend/src/incidentops_lab_api/services/auth_service.py",
+            "line": 43,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "event",
+            "note": "HTTP 500 on POST /api/v1/auth/login with exception sqlalchemy.exc.NoResultFound",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": "fd60ad78-a3b1-4ef5-b790-8903e5bd6682",
+            "metric": null,
+            "verified": true,
+            "value": null
+          }
+        ],
+        "suggested_actions": [
+          "Change scalar_one() to scalar_one_or_none() in authenticate_user, or wrap the call in a try/except NoResultFound and return None",
+          "Add a test for login with a non-existent email to prevent regression"
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 11342,
+      "output_tokens": 2046,
+      "cost_usd": 0.0,
+      "latency_ms": 6676,
+      "llm_calls": 5,
+      "tools": [
+        "get_incident_events",
+        "read_file",
+        "read_file"
+      ]
+    },
+    {
+      "scenario": "login-unknown-email",
+      "investigation_id": "777a514c-3497-4c3a-91dd-42b541f15d20",
+      "status": "completed",
+      "expected": {
+        "category": "code",
+        "file": "backend/src/incidentops_lab_api/services/auth_service.py",
+        "function": "authenticate_user"
+      },
+      "category": "code",
+      "file": "backend/src/incidentops_lab_api/services/auth_service.py",
+      "function": "authenticate_user",
+      "category_correct": true,
+      "file_correct": true,
+      "function_correct": true,
+      "confidence": 0.95,
+      "root_cause": "In backend/src/incidentops_lab_api/services/auth_service.py, the authenticate_user function calls result.scalar_one() on a SELECT query that may return zero rows for a non-existent email. scalar_one() unconditionally raises NoResultFound, causing an unhandled HTTP 500 on POST /api/v1/auth/login.",
+      "report": {
+        "evidence": [
+          {
+            "kind": "code",
+            "note": "The innermost frame raising NoResultFound is in authenticate_user at line 43, which uses result.scalar_one() without handling the zero-row case.",
+            "symbol_id": "incidentops_lab_api.services.auth_service:authenticate_user",
+            "file": "backend/src/incidentops_lab_api/services/auth_service.py",
+            "line": 43,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "event",
+            "note": "HTTP 500 from POST /api/v1/auth/login with exception_type sqlalchemy.exc.NoResultFound and exception_message No row was found when one was required.",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": "50cf66f9-915a-4c45-b8a7-7b69dc7c66c9",
+            "metric": null,
+            "verified": true,
+            "value": null
+          }
+        ],
+        "suggested_actions": [
+          "Change result.scalar_one() to result.scalar_one_or_none() in backend/src/incidentops_lab_api/services/auth_service.py line 43.",
+          "Add a unit test covering login with a non-existent email to prevent regression."
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 7216,
+      "output_tokens": 1820,
+      "cost_usd": 0.0,
+      "latency_ms": 4948,
+      "llm_calls": 4,
+      "tools": [
+        "get_incident_events",
+        "read_file"
+      ]
+    },
+    {
+      "scenario": "order-item-subtotal",
+      "investigation_id": "cd7b12c9-722a-41d0-b2eb-cc1544187695",
+      "status": "completed",
+      "expected": {
+        "category": "code",
+        "file": "backend/src/incidentops_lab_api/models/order_item.py",
+        "function": "OrderItem.subtotal"
+      },
+      "category": "code",
+      "file": "backend/src/incidentops_lab_api/api/schemas/order.py",
+      "function": "OrderItemResponse",
+      "category_correct": true,
+      "file_correct": false,
+      "function_correct": false,
+      "confidence": 0.95,
+      "root_cause": "The OrderItem model's subtotal property references self.price, but the model has no price column; the correct column is unit_price. This causes Pydantic validation to fail with a missing subtotal field whenever OrderResponse.model_validate is called on an Order containing OrderItems.",
+      "report": {
+        "evidence": [
+          {
+            "kind": "event",
+            "note": "GET /api/v1/orders returned HTTP 500 with pydantic_core.ValidationError: Field required for items.0.subtotal",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": "1724f2c6-8088-4d40-81af-9e2dcec11cf3",
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "OrderResponse requires subtotal in OrderItemResponse; model_validate is called in get_user_orders at order_service.py:144",
+            "symbol_id": "incidentops_lab_api.api.schemas.order:OrderItemResponse",
+            "file": "backend/src/incidentops_lab_api/api/schemas/order.py",
+            "line": 22,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "OrderItem.subtotal property returns self.price * self.quantity, but the model has no price column; it has unit_price instead",
+            "symbol_id": "incidentops_lab_api.models.order_item:OrderItem.subtotal",
+            "file": "backend/src/incidentops_lab_api/models/order_item.py",
+            "line": 77,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          }
+        ],
+        "suggested_actions": [
+          "Fix the subtotal property in models/order_item.py to use self.unit_price instead of self.price",
+          "Add a test to verify that OrderResponse.model_validate works for orders with OrderItems"
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 28412,
+      "output_tokens": 5267,
+      "cost_usd": 0.0,
+      "latency_ms": 15147,
+      "llm_calls": 5,
+      "tools": [
+        "get_incident_events",
+        "read_file",
+        "read_file",
+        "grep_repository",
+        "read_file",
+        "grep_repository",
+        "read_file",
+        "read_file",
+        "read_file"
+      ]
+    },
+    {
+      "scenario": "order-item-subtotal",
+      "investigation_id": "39d91e68-b6c3-4086-9e0c-c57f3361fdcf",
+      "status": "completed",
+      "expected": {
+        "category": "code",
+        "file": "backend/src/incidentops_lab_api/models/order_item.py",
+        "function": "OrderItem.subtotal"
+      },
+      "category": "code",
+      "file": "backend/src/incidentops_lab_api/services/order_service.py",
+      "function": "get_user_orders",
+      "category_correct": true,
+      "file_correct": false,
+      "function_correct": false,
+      "confidence": 0.95,
+      "root_cause": "A typo in the OrderItem SQLAlchemy model causes the subtotal property to reference a non-existent attribute self.price instead of self.unit_price, making Pydantic validation fail when get_user_orders serializes orders.",
+      "report": {
+        "evidence": [
+          {
+            "kind": "event",
+            "note": "GET /api/v1/orders triggered a pydantic_core.ValidationError complaining that items.0.subtotal is required.",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": "888daaf5-d8b6-4c74-a000-37ba09a0e21f",
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "The get_user_orders function at order_service.py:144 validates every fetched Order into OrderResponse, which includes OrderItemResponse requiring subtotal.",
+            "symbol_id": "incidentops_lab_api.services.order_service:get_user_orders",
+            "file": "backend/src/incidentops_lab_api/services/order_service.py",
+            "line": 144,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "OrderItemResponse schema requires subtotal: Decimal.",
+            "symbol_id": "incidentops_lab_api.api.schemas.order:OrderItemResponse",
+            "file": "backend/src/incidentops_lab_api/api/schemas/order.py",
+            "line": 22,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "The OrderItem model defines subtotal as a property returning self.price * self.quantity, but the model has no price attribute (it has unit_price), so the property raises AttributeError during Pydantic validation.",
+            "symbol_id": null,
+            "file": "backend/src",
+            "line": null,
+            "event_id": null,
+            "metric": null,
+            "verified": false,
+            "value": null
+          }
+        ],
+        "suggested_actions": [
+          "Fix the typo in backend/src/incidentops_lab_api/models/order_item.py: change self.price to self.unit_price in the subtotal property.",
+          "Verify that the order items in the database do not already contain a valid subtotal column, and if the column is missing, consider adding a database migration or backfilling the data if subtotal is business-critical."
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 25402,
+      "output_tokens": 3627,
+      "cost_usd": 0.0,
+      "latency_ms": 10158,
+      "llm_calls": 6,
+      "tools": [
+        "get_incident_events",
+        "read_file",
+        "read_file",
+        "grep_repository",
+        "grep_repository",
+        "read_file",
+        "read_file"
+      ]
+    },
+    {
+      "scenario": "order-item-subtotal",
+      "investigation_id": "b6d1d5fc-6fbb-42e1-88cf-e7c4abac7764",
+      "status": "completed",
+      "expected": {
+        "category": "code",
+        "file": "backend/src/incidentops_lab_api/models/order_item.py",
+        "function": "OrderItem.subtotal"
+      },
+      "category": "code",
+      "file": "backend/src/incidentops_lab_api/models/order_item.py",
+      "function": "OrderItem.subtotal",
+      "category_correct": true,
+      "file_correct": true,
+      "function_correct": true,
+      "confidence": 0.95,
+      "root_cause": "In backend/src/incidentops_lab_api/models/order_item.py, the subtotal property references self.price, but the OrderItem model has no price column (only unit_price). When OrderResponse.model_validate(order) runs with from_attributes=True during list_orders, Pydantic cannot read subtotal from OrderItem objects, producing the missing-field ValidationError.",
+      "report": {
+        "evidence": [
+          {
+            "kind": "code",
+            "note": "OrderItem.subtotal property at line 77 uses self.price which does not exist on the model.",
+            "symbol_id": "incidentops_lab_api.models.order_item:OrderItem.subtotal",
+            "file": "backend/src/incidentops_lab_api/models/order_item.py",
+            "line": 77,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "OrderItemResponse schema in order.py requires subtotal: Decimal.",
+            "symbol_id": "incidentops_lab_api.api.schemas.order:OrderItemResponse",
+            "file": "backend/src/incidentops_lab_api/api/schemas/order.py",
+            "line": 22,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "get_user_orders at line 144 validates each Order via OrderResponse.model_validate(order) with from_attributes=True, which triggers reading subtotal from the ORM items.",
+            "symbol_id": "incidentops_lab_api.services.order_service:get_user_orders",
+            "file": "backend/src/incidentops_lab_api/services/order_service.py",
+            "line": 144,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "event",
+            "note": "HTTP 500 on GET /api/v1/orders with pydantic_core.ValidationError: items.0.subtotal Field required",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": "27a125b5-885e-4462-99ad-ea1a2089df03",
+            "metric": null,
+            "verified": true,
+            "value": null
+          }
+        ],
+        "suggested_actions": [
+          "Fix the subtotal property in OrderItem to return self.unit_price * self.quantity instead of self.price * self.quantity."
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 43960,
+      "output_tokens": 6331,
+      "cost_usd": 0.0,
+      "latency_ms": 19615,
+      "llm_calls": 7,
+      "tools": [
+        "get_incident_events",
+        "read_file",
+        "read_file",
+        "read_file",
+        "read_file",
+        "read_file",
+        "grep_repository",
+        "grep_repository",
+        "read_file"
+      ]
+    },
+    {
+      "scenario": "product-list-swapped-return",
+      "investigation_id": "45dd1024-7c3a-424d-b2e8-4b04e6776d3b",
+      "status": "completed",
+      "expected": {
+        "category": "code",
+        "file": "backend/src/incidentops_lab_api/services/product_service.py",
+        "function": "list_products"
+      },
+      "category": "code",
+      "file": "backend/src/incidentops_lab_api/services/product_service.py",
+      "function": "list_products",
+      "category_correct": true,
+      "file_correct": true,
+      "function_correct": true,
+      "confidence": 0.95,
+      "root_cause": "In backend/src/incidentops_lab_api/api/routes/products.py line 57, the return values from list_products are unpacked with the wrong variable order: `products, total = await list_products(...)` instead of `total, products = ...`. Because list_products returns `(total or 0, list_of_products)`, the integer total is assigned to `products` and the list of products is assigned to `total`. This causes Pydantic to validate an int as the `items` list and a list as the `total` integer in the ProductListResponse constructor.",
+      "report": {
+        "evidence": [
+          {
+            "kind": "code",
+            "note": "list_products in product_service.py returns (total or 0, list(result.scalars().all())) at line 64",
+            "symbol_id": "incidentops_lab_api.services.product_service:list_products",
+            "file": "backend/src/incidentops_lab_api/services/product_service.py",
+            "line": 64,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "list_products_endpoint unpacks the result as products, total = await list_products(...) at line 57, swapping the two return values",
+            "symbol_id": "incidentops_lab_api.api.routes.products:list_products_endpoint",
+            "file": "backend/src/incidentops_lab_api/api/routes/products.py",
+            "line": 57,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "The ProductListResponse schema expects items as a list and total as an int, but the swapped values cause items=1 (int) and total=[<Product ...>] (list), matching the ValidationError message exactly",
+            "symbol_id": null,
+            "file": "backend/src/incidentops_lab_api/api/schemas/product.py",
+            "line": null,
+            "event_id": null,
+            "metric": null,
+            "verified": false,
+            "value": null
+          }
+        ],
+        "suggested_actions": [
+          "Change line 57 in backend/src/incidentops_lab_api/api/routes/products.py to `total, products = await list_products(...)` so the integer total and the product list are assigned to the correct fields before constructing ProductListResponse"
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 21789,
+      "output_tokens": 2818,
+      "cost_usd": 0.0,
+      "latency_ms": 8469,
+      "llm_calls": 5,
+      "tools": [
+        "get_incident_events",
+        "read_file",
+        "read_file",
+        "read_file",
+        "read_file"
+      ]
+    },
+    {
+      "scenario": "product-list-swapped-return",
+      "investigation_id": "279eca58-5050-4be8-95e7-8b4e9d67d9a0",
+      "status": "completed",
+      "expected": {
+        "category": "code",
+        "file": "backend/src/incidentops_lab_api/services/product_service.py",
+        "function": "list_products"
+      },
+      "category": "code",
+      "file": "backend/src/incidentops_lab_api/services/product_service.py",
+      "function": "list_products",
+      "category_correct": true,
+      "file_correct": true,
+      "function_correct": true,
+      "confidence": 0.95,
+      "root_cause": "The list_products function in backend/src/incidentops_lab_api/services/product_service.py returns its result tuple with the total count first and the product list second (return total or 0, list(result.scalars().all())), but the caller in backend/src/incidentops_lab_api/api/routes/products.py unpacks it in the opposite order (products, total = ...). This causes Pydantic to receive an int where a list is expected and a list where an int is expected, triggering the ValidationError.",
+      "report": {
+        "evidence": [
+          {
+            "kind": "code",
+            "note": "The last line of list_products returns the scalar total before the list of products",
+            "symbol_id": "incidentops_lab_api.services.product_service:list_products",
+            "file": "backend/src/incidentops_lab_api/services/product_service.py",
+            "line": 64,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "The endpoint unpacks the tuple as products, total = await list_products(...)",
+            "symbol_id": "incidentops_lab_api.api.routes.products:list_products_endpoint",
+            "file": "backend/src/incidentops_lab_api/api/routes/products.py",
+            "line": 57,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "Pydantic ValidationError shows items received int 1 and total received a list",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": "fc7bcca0-0820-4613-9fed-b19570e0f37e",
+            "metric": null,
+            "verified": false,
+            "value": null
+          }
+        ],
+        "suggested_actions": [
+          "Fix the return statement in backend/src/incidentops_lab_api/services/product_service.py line 64 to return the list of products first and the total count second: return list(result.scalars().all()), total or 0",
+          "Add a unit test for list_products to verify the return order covers this regression"
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 20516,
+      "output_tokens": 2719,
+      "cost_usd": 0.0,
+      "latency_ms": 7069,
+      "llm_calls": 5,
+      "tools": [
+        "get_incident_events",
+        "read_file",
+        "read_file",
+        "read_file",
+        "read_file"
+      ]
+    },
+    {
+      "scenario": "product-list-swapped-return",
+      "investigation_id": "163aa3da-c58e-40b1-84d9-fbf2656a3712",
+      "status": "completed",
+      "expected": {
+        "category": "code",
+        "file": "backend/src/incidentops_lab_api/services/product_service.py",
+        "function": "list_products"
+      },
+      "category": "code",
+      "file": "backend/src/incidentops_lab_api/services/product_service.py",
+      "function": "list_products",
+      "category_correct": true,
+      "file_correct": true,
+      "function_correct": true,
+      "confidence": 0.95,
+      "root_cause": "In backend/src/incidentops_lab_api/api/routes/products.py line 57, the tuple returned by list_products (total, products_list) is unpacked in reverse order as products, total, causing ProductListResponse to receive an int where a list is expected and a list where an int is expected.",
+      "report": {
+        "evidence": [
+          {
+            "kind": "code",
+            "note": "list_products returns (total, products_list) at backend/src/incidentops_lab_api/services/product_service.py line 64: return total or 0, list(result.scalars().all())",
+            "symbol_id": "incidentops_lab_api.services.product_service:list_products",
+            "file": "backend/src/incidentops_lab_api/services/product_service.py",
+            "line": 64,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "The route unpacks the service result in reverse at backend/src/incidentops_lab_api/api/routes/products.py line 57: products, total = await list_products(...)",
+            "symbol_id": "incidentops_lab_api.api.routes.products:list_products_endpoint",
+            "file": "backend/src/incidentops_lab_api/api/routes/products.py",
+            "line": 57,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "ProductListResponse expects items as list[ProductResponse] and total as int, per backend/src/incidentops_lab_api/api/schemas/product.py lines 75-79",
+            "symbol_id": null,
+            "file": "backend/src/incidentops_lab_api/api/schemas/product.py",
+            "line": null,
+            "event_id": null,
+            "metric": null,
+            "verified": false,
+            "value": null
+          },
+          {
+            "kind": "event",
+            "note": "The incident event shows a pydantic_core.ValidationError for ProductListResponse with items expecting a list but receiving int 1, and total expecting an int but receiving a list object.",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": "6a947a1f-0958-46a6-bb00-48f77a18ac5c",
+            "metric": null,
+            "verified": true,
+            "value": null
+          }
+        ],
+        "suggested_actions": [
+          "Fix the tuple unpacking in backend/src/incidentops_lab_api/api/routes/products.py line 57 to total, products = await list_products(...)",
+          "Run the product list endpoint tests to verify the fix",
+          "Check if any other routes have similar reversed unpacking of service return values"
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 29456,
+      "output_tokens": 2962,
+      "cost_usd": 0.0,
+      "latency_ms": 10266,
+      "llm_calls": 8,
+      "tools": [
+        "get_incident_events",
+        "read_file",
+        "grep_repository",
+        "read_file",
+        "grep_repository",
+        "read_file"
+      ]
+    }
+  ],
+  "ingestion_summaries": {
+    "cart-missing-return": {
+      "enabled": true,
+      "model": "sarvam-105b",
+      "nodes": 221,
+      "from_docstring": 26,
+      "from_cache": 187,
+      "generated": 0,
+      "failed": 0,
+      "without_summary": 8,
+      "llm_calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0.0,
+      "llm_seconds": 0.0,
+      "error": null
+    },
+    "checkout-oversell": {
+      "enabled": true,
+      "model": "sarvam-105b",
+      "nodes": 221,
+      "from_docstring": 26,
+      "from_cache": 187,
+      "generated": 0,
+      "failed": 0,
+      "without_summary": 8,
+      "llm_calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0.0,
+      "llm_seconds": 0.0,
+      "error": null
+    },
+    "checkout-wrong-attribute": {
+      "enabled": true,
+      "model": "sarvam-105b",
+      "nodes": 221,
+      "from_docstring": 26,
+      "from_cache": 187,
+      "generated": 0,
+      "failed": 0,
+      "without_summary": 8,
+      "llm_calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0.0,
+      "llm_seconds": 0.0,
+      "error": null
+    },
+    "database-down": {
+      "enabled": true,
+      "model": "sarvam-105b",
+      "nodes": 221,
+      "from_docstring": 26,
+      "from_cache": 187,
+      "generated": 0,
+      "failed": 0,
+      "without_summary": 8,
+      "llm_calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0.0,
+      "llm_seconds": 0.0,
+      "error": null
+    },
+    "database-too-many-connections": {
+      "enabled": true,
+      "model": "sarvam-105b",
+      "nodes": 221,
+      "from_docstring": 26,
+      "from_cache": 187,
+      "generated": 0,
+      "failed": 0,
+      "without_summary": 8,
+      "llm_calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0.0,
+      "llm_seconds": 0.0,
+      "error": null
+    },
+    "database-wrong-password": {
+      "enabled": true,
+      "model": "sarvam-105b",
+      "nodes": 221,
+      "from_docstring": 26,
+      "from_cache": 187,
+      "generated": 0,
+      "failed": 0,
+      "without_summary": 8,
+      "llm_calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0.0,
+      "llm_seconds": 0.0,
+      "error": null
+    },
+    "login-unknown-email": {
+      "enabled": true,
+      "model": "sarvam-105b",
+      "nodes": 221,
+      "from_docstring": 26,
+      "from_cache": 187,
+      "generated": 0,
+      "failed": 0,
+      "without_summary": 8,
+      "llm_calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0.0,
+      "llm_seconds": 0.0,
+      "error": null
+    },
+    "order-item-subtotal": {
+      "enabled": true,
+      "model": "sarvam-105b",
+      "nodes": 221,
+      "from_docstring": 26,
+      "from_cache": 187,
+      "generated": 0,
+      "failed": 0,
+      "without_summary": 8,
+      "llm_calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0.0,
+      "llm_seconds": 0.0,
+      "error": null
+    },
+    "product-list-swapped-return": {
+      "enabled": true,
+      "model": "sarvam-105b",
+      "nodes": 221,
+      "from_docstring": 26,
+      "from_cache": 187,
+      "generated": 0,
+      "failed": 0,
+      "without_summary": 8,
+      "llm_calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0.0,
+      "llm_seconds": 0.0,
+      "error": null
+    }
+  }
+}

@@ -4,7 +4,7 @@
 
 **Current goal: a working MVP, built step by step from [plan.md](plan.md).** Flow: error in `incidentops-lab` → incident with stack trace → graph-guided investigation agent → if code and confident: coding agent writes fix + regression test → human approves → branch pushed and PR opened → CI. Otherwise: report with likely cause and suggested actions. Every LLM and tool call is traced with tokens, cost and latency, and evals measure quality. Work on the current plan step; anything not in the plan is out of scope unless the user asks.
 
-**Reality check:** this is an early-stage backend. Incident and event intake work. Repository ingestion (`POST /api/v1/repositories/ingest`) runs the Tree-sitter analysis, adds docstring or LLM summaries (cached in Postgres), and writes the code graph to Neo4j. `POST /api/v1/investigations/{id}/run` starts the LangGraph investigation agent in the background; it reads incident events, the lab's Prometheus metrics and the code graph through read-only tools and stores a structured report. Only confident code reports pass the confidence gate (`completed`); the rest end as `needs_review`. Evals and the coding agent do not exist yet. There is no frontend. Read [docs/project-status.md](docs/project-status.md) before assuming anything works.
+**Reality check:** this is an early-stage backend. Incident and event intake work. Repository ingestion (`POST /api/v1/repositories/ingest`) runs the Tree-sitter analysis, adds docstring or LLM summaries (cached in Postgres), and writes the code graph to Neo4j. `POST /api/v1/investigations/{id}/run` starts the LangGraph investigation agent in the background; it reads incident events, the lab's Prometheus metrics and the code graph through read-only tools and stores a structured report. Only confident code reports pass the confidence gate (`completed`); the rest end as `needs_review`. `uv run python -m evals.run` measures the agent on 9 recorded failures against a naive baseline; it does not beat that baseline yet. The coding agent does not exist yet. There is no frontend. Read [docs/project-status.md](docs/project-status.md) before assuming anything works.
 
 ## Architectural principles (binding)
 
@@ -35,7 +35,7 @@ Python 3.13, uv, FastAPI, SQLAlchemy 2 (sync, psycopg 3), Pydantic v2, Alembic, 
 | `…/core/` | Settings, logging, Neo4j connection, LLM factory |
 | `…/agents/`, `…/tools/` | LangGraph investigation agent and its tools |
 | `backend/tests/` | pytest suite |
-| `backend/evals/` (planned) | Eval scenarios, runner, results |
+| `backend/evals/` | Eval scenarios, runner, naive baseline, results |
 | `frontend/` (planned) | Next.js dashboard |
 | `docker-compose.yml`, `.env.example` | Postgres (host port 5435), Neo4j (7474/7687). `.env` lives at the repo root |
 
@@ -48,7 +48,8 @@ uv sync --dev
 uv run alembic upgrade head
 uv run uvicorn incidentops_api.main:app --reload
 uv run pytest -v                             # needs no Docker services
-uv run ruff check src tests
+uv run ruff check src tests evals
+uv run python -m evals.run                   # live LLM, costs money; needs Neo4j
 ```
 
 ## Gotchas

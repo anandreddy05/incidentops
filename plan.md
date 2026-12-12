@@ -20,7 +20,7 @@ Error in incidentops-lab
 Across everything: trace of every LLM/tool call, tokens, cost, latency, evals
 ```
 
-**Why the graph:** the stack trace names the failing function. The Neo4j graph gives its callers, callees and imports, so the agent reads a handful of functions instead of the whole repository. Reading is tiered (signature + docstring → summary → full source), which keeps token cost and latency down. The evals prove this against a naive baseline.
+**Why the graph:** the stack trace names the failing function. The Neo4j graph gives its callers, callees and imports, so the agent reads a handful of functions instead of the whole repository. Reading is tiered (signature + docstring → summary → full source), which keeps token cost and latency down. The evals test this against a naive baseline. Step 10 result: on a repository as small as the lab the graph does **not** pay off yet (same root-cause accuracy, about a third more tokens).
 
 ## Out of scope for the MVP
 
@@ -190,17 +190,21 @@ Milestone A alone is a complete resume project. Do not start B until A is demoab
 
 **Verified 2026-12-12:** `test_metrics_service.py` (8, fake HTTP transport), plus new tests for metric evidence, incident times and the gate; full suite 259 passed, 2 skipped with Neo4j running; ruff clean; no migration needed. Live on `sarvam-105b` with the lab's real Prometheus, on a temporary lab clone with its own throwaway PostgreSQL: (1) database stopped → `infrastructure`, confidence 0.9, `needs_review`, 11,710 tokens, 8 s; the report cites `target_up` true and the connection timeout; (2) wrong database password → `configuration`, 0.95, `needs_review`, 12,413 tokens; (3) a misspelled column in `list_products` → `code`, 0.9, right file, function and line, `completed`, 68,514 tokens, 48 s. One run each. The evidence check flagged a mistyped event ID in (1) and a metric cited without its snapshot in (2). With the database stopped on Windows, the lab needs about 130 s per request to fail (psycopg's default connection timeout), so the incident appears late. Found and fixed on the way: a tool that returned an empty list ended the run, because Sarvam rejects the resulting message; such tools now answer "No results". The containers and the clone were deleted; the lab checkout and its database were not touched. Decided: everything that does not pass the gate is `needs_review`, including infrastructure and configuration reports, so `completed` means "may go on to remediation"; a run cut off by its budget or step limit never passes, whatever its confidence; the metrics are read before and during the incident and now, with fixed PromQL.
 
-### Step 10: Evals v1 ⬜
+### Step 10: Evals v1 ✅
 
 **Goal:** measured quality, cost and latency. Design in [testing.md](docs/engineering/testing.md#evals).
 
-- [ ] Scenarios in `backend/evals/scenarios/<name>/`: `bug.patch` (applied to a temporary clone of the lab), `events.json` (telemetry with stack trace), `expected.json` (category, file, function). About 6 code bugs and 3 infra failures.
-- [ ] Prometheus is faked from fixture data during evals.
-- [ ] `uv run python -m evals.run` ingests the patched clone, runs the investigation, and prints a scorecard: category accuracy, root-cause accuracy (file / function), tokens, cost, latency p50/p95.
-- [ ] Naive baseline: same agent with only `grep_repository` and a whole-file read tool. Same scorecard.
-- [ ] Save results as JSON under `backend/evals/results/` and record the headline numbers in [project-status.md](docs/project-status.md).
+- [x] Scenarios in `backend/evals/scenarios/<name>/`: `bug.patch` (applied to a temporary clone of the lab), `events.json` (telemetry with stack trace), `expected.json` (category, file, function). About 6 code bugs and 3 infra failures.
+- [x] Prometheus is faked from fixture data during evals.
+- [x] `uv run python -m evals.run` ingests the patched clone, runs the investigation, and prints a scorecard: category accuracy, root-cause accuracy (file / function), tokens, cost, latency p50/p95.
+- [x] Naive baseline: same agent with only `grep_repository` and a whole-file read tool. Same scorecard.
+- [x] Save results as JSON under `backend/evals/results/` and record the headline numbers in [project-status.md](docs/project-status.md).
 
 **Done when:** both scorecards are recorded; graph-guided vs naive comparison is in the docs.
+
+**Verified 2026-12-12:** `test_evals.py` (22, two of them full runs with a fake LLM and the real Neo4j); full suite 281 passed, 2 skipped (275 passed, 8 skipped with Neo4j and Postgres unreachable); ruff clean; no migration. Live on `sarvam-105b`, 9 scenarios × 3 runs per agent, commit `ae93c33`: root-cause function 13/18 for **both** agents, file 15/18 for both, category 26/27 (graph) and 27/27 (naive), mean tokens 23,716 (graph) and 17,526 (naive), latency p50 6.4 s for both. The graph-guided agent is not better than the baseline on the lab; full comparison and reasons in [testing.md](docs/engineering/testing.md#results). The prompt and the scoring were not changed after seeing the results. Lab checkout unchanged; clones and their subgraphs deleted. Decided: the baseline keeps the incident events and metrics tools, so only code access differs; the blamed function is the first `code` evidence, as the report schema defines it; evals use their own SQLite file, never the operational database; telemetry was recorded from real failures of patched lab clones, metrics are handwritten; token prices stay unset because Sarvam's published prices disagree.
+
+**For later steps:** (1) all 10 wrong reports passed the confidence gate with confidence 0.95 or more, so the gate does not catch them; (2) in all 10 the faulty function is named in the report, but not as the first evidence. Step 12 should hand the coding agent the whole report, not only that item, or the report should get an explicit field for the function to change.
 
 ### Step 11: Frontend v1 ⬜
 
