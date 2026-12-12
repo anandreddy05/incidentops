@@ -1,0 +1,124 @@
+[
+  {
+    "event_type": "http.server.error",
+    "service": "incidentops-lab",
+    "environment": "production",
+    "severity": "error",
+    "message": "HTTP 500 response from IncidentOps Lab",
+    "attributes": {
+      "method": "GET",
+      "path": "/api/v1/products",
+      "route": "/api/v1/products",
+      "status_code": 500,
+      "exception_type": "pydantic_core._pydantic_core.ValidationError",
+      "exception_message": "2 validation errors for ProductListResponse\nitems\n  Input should be a valid list [type=list_type, input_value=1, input_type=int]\n    For further information visit https://errors.pydantic.dev/2.14/v/list_type\ntotal\n  Input should be a valid integer [type=int_type, input_value=[<incidentops_lab_api.mod... at 0x0000013BDC50D3D0>], input_type=list]\n    For further information visit https://errors.pydantic.dev/2.14/v/int_type",
+      "stack_frames": [
+        {
+          "file": "/srv/incidentops-lab/backend/src/incidentops_lab_api/main.py",
+          "line": 85,
+          "function": "request_context_middleware"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py",
+          "line": 179,
+          "function": "call_next"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py",
+          "line": 149,
+          "function": "coro"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/starlette/middleware/exceptions.py",
+          "line": 63,
+          "function": "__call__"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py",
+          "line": 53,
+          "function": "wrapped_app"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py",
+          "line": 42,
+          "function": "wrapped_app"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/fastapi/middleware/asyncexitstack.py",
+          "line": 18,
+          "function": "__call__"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/starlette/routing.py",
+          "line": 683,
+          "function": "__call__"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/fastapi/routing.py",
+          "line": 2929,
+          "function": "app"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/fastapi/routing.py",
+          "line": 1916,
+          "function": "handle"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/fastapi/routing.py",
+          "line": 3015,
+          "function": "handle"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/fastapi/routing.py",
+          "line": 1945,
+          "function": "_handle_selected"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/fastapi/routing.py",
+          "line": 1373,
+          "function": "handle"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/fastapi/routing.py",
+          "line": 175,
+          "function": "app"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py",
+          "line": 53,
+          "function": "wrapped_app"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py",
+          "line": 42,
+          "function": "wrapped_app"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/fastapi/routing.py",
+          "line": 161,
+          "function": "app"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/fastapi/routing.py",
+          "line": 762,
+          "function": "app"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/fastapi/routing.py",
+          "line": 381,
+          "function": "run_endpoint_function"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/src/incidentops_lab_api/api/routes/products.py",
+          "line": 65,
+          "function": "list_products_endpoint"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/pydantic/main.py",
+          "line": 280,
+          "function": "__init__"
+        }
+      ]
+    }
+  }
+]

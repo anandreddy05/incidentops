@@ -1,0 +1,10 @@
+diff --git a/backend/src/incidentops_lab_api/models/order_item.py b/backend/src/incidentops_lab_api/models/order_item.py
+index 74005ed..c03e6d8 100644
+--- a/backend/src/incidentops_lab_api/models/order_item.py
++++ b/backend/src/incidentops_lab_api/models/order_item.py
+@@ -75,4 +75,4 @@ class OrderItem(Base):
+ 
+     @property
+     def subtotal(self) -> Decimal:
+-        return self.unit_price * self.quantity
++        return self.price * self.quantity

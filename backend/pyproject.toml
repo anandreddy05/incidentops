@@ -39,6 +39,8 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
+# `evals` is run from this directory, not installed.
+pythonpath = ["."]
 # tests/fixtures holds sample repositories that are parsed, never run.
 norecursedirs = ["fixtures", ".*", "__pycache__"]
 markers = [

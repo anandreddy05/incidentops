@@ -1,0 +1,13 @@
+diff --git a/backend/src/incidentops_lab_api/services/product_service.py b/backend/src/incidentops_lab_api/services/product_service.py
+index 0a6704c..ef6191e 100644
+--- a/backend/src/incidentops_lab_api/services/product_service.py
++++ b/backend/src/incidentops_lab_api/services/product_service.py
+@@ -61,7 +61,7 @@ async def list_products(
+         query.order_by(Product.created_at.desc()).offset(skip).limit(limit)
+     )
+ 
+-    return list(result.scalars().all()), total or 0
++    return total or 0, list(result.scalars().all())
+ 
+ 
+ async def update_product(

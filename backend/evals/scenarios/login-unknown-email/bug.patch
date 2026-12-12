@@ -1,0 +1,13 @@
+diff --git a/backend/src/incidentops_lab_api/services/auth_service.py b/backend/src/incidentops_lab_api/services/auth_service.py
+index bede2ed..1e18bc1 100644
+--- a/backend/src/incidentops_lab_api/services/auth_service.py
++++ b/backend/src/incidentops_lab_api/services/auth_service.py
+@@ -40,7 +40,7 @@ async def authenticate_user(
+     """Authenticate a user using their email and password."""
+ 
+     result = await db.execute(select(User).where(User.email == email.lower()))
+-    user = result.scalar_one_or_none()
++    user = result.scalar_one()
+ 
+     if user is None:
+         return None

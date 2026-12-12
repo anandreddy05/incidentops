@@ -1,0 +1,5 @@
+{
+  "category": "code",
+  "file": "backend/src/incidentops_lab_api/services/auth_service.py",
+  "function": "authenticate_user"
+}

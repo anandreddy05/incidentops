@@ -10,14 +10,18 @@ import asyncio
 import logging
 import time
 import uuid
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
 from fastapi.concurrency import run_in_threadpool
+from langchain_core.tools import BaseTool
 from sqlalchemy import update
 from sqlalchemy.orm import Session, sessionmaker
 
 from incidentops_api.agents.investigation_agent import (
+    SYSTEM_PROMPT,
     build_investigation_graph,
     initial_message,
 )
@@ -45,6 +49,21 @@ logger = logging.getLogger(__name__)
 MAX_ERROR_LENGTH = 2_000
 RUN_TIMEOUT_SECONDS = 900
 INTERRUPTED = "interrupted"
+
+
+@dataclass(frozen=True)
+class AgentSetup:
+    """What the agent works with. The evals replace parts of it: ``metrics``
+    with fixture data, and tools and prompt for the naive baseline.
+
+    ``metrics`` of ``None`` means the Prometheus from the settings.
+    """
+
+    build_tools: Callable[[InvestigationContext], list[BaseTool]] = (
+        build_investigation_tools
+    )
+    system_prompt: str = SYSTEM_PROMPT
+    metrics: PrometheusMetrics | None = None
 
 
 def passes_remediation_gate(
@@ -154,16 +173,21 @@ def _metrics() -> PrometheusMetrics | None:
 
 
 async def _investigate(
-    investigation_id: uuid.UUID, session_factory: sessionmaker[Session]
+    investigation_id: uuid.UUID,
+    session_factory: sessionmaker[Session],
+    setup: AgentSetup,
 ) -> dict[str, Any]:
     """Run the agent and return the columns that hold its report and status."""
     incident_id = await run_in_threadpool(
         _incident_of, session_factory, investigation_id
     )
     context = InvestigationContext(
-        session_factory, incident_id, await _graph_queries(), _metrics()
+        session_factory,
+        incident_id,
+        await _graph_queries(),
+        setup.metrics or _metrics(),
     )
-    agent = build_investigation_graph(build_investigation_tools(context))
+    agent = build_investigation_graph(setup.build_tools(context), setup.system_prompt)
     recorder = StepRecorder(session_factory, RUN_INVESTIGATION, investigation_id)
 
     state = await agent.ainvoke(
@@ -190,7 +214,9 @@ async def _investigate(
 
 
 async def run_investigation(
-    investigation_id: uuid.UUID, session_factory: sessionmaker[Session]
+    investigation_id: uuid.UUID,
+    session_factory: sessionmaker[Session],
+    setup: AgentSetup = AgentSetup(),
 ) -> None:
     """Background task for a claimed (``running``) investigation.
 
@@ -203,7 +229,7 @@ async def run_investigation(
     started = time.perf_counter()
     try:
         async with asyncio.timeout(RUN_TIMEOUT_SECONDS):
-            values = await _investigate(investigation_id, session_factory)
+            values = await _investigate(investigation_id, session_factory, setup)
     except Exception as exc:
         logger.exception("Investigation %s failed", investigation_id)
         # PostgreSQL text cannot store NUL characters.

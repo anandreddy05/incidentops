@@ -1,0 +1,5 @@
+{
+  "category": "code",
+  "file": "backend/src/incidentops_lab_api/models/order_item.py",
+  "function": "OrderItem.subtotal"
+}

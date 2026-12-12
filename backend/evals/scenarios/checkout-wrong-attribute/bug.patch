@@ -1,0 +1,13 @@
+diff --git a/backend/src/incidentops_lab_api/services/order_service.py b/backend/src/incidentops_lab_api/services/order_service.py
+index 69fc847..e43dacb 100644
+--- a/backend/src/incidentops_lab_api/services/order_service.py
++++ b/backend/src/incidentops_lab_api/services/order_service.py
+@@ -80,7 +80,7 @@ async def checkout(
+                     product_id=product.id,
+                     product_name=product.name,
+                     sku=product.sku,
+-                    unit_price=product.price,
++                    unit_price=product.unit_price,
+                     quantity=cart_item.quantity,
+                 )
+             )

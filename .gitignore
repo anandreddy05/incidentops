@@ -9,3 +9,6 @@
 **/.mypy_cache/
 
 *.log
+
+# Evals: scratch database (summary cache, traces)
+backend/evals/.cache/

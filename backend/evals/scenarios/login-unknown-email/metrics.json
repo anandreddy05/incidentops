@@ -1,0 +1,26 @@
+{
+  "before_incident": {
+    "target_up": true,
+    "up_ratio": 1.0,
+    "requests": 212.0,
+    "server_errors": 0.0,
+    "error_rate": 0.0,
+    "p95_latency_seconds": 0.093
+  },
+  "during_incident": {
+    "target_up": true,
+    "up_ratio": 1.0,
+    "requests": 200.0,
+    "server_errors": 10.0,
+    "error_rate": 0.05,
+    "p95_latency_seconds": 0.097
+  },
+  "now": {
+    "target_up": true,
+    "up_ratio": 1.0,
+    "requests": 200.0,
+    "server_errors": 10.0,
+    "error_rate": 0.05,
+    "p95_latency_seconds": 0.097
+  }
+}

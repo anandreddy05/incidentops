@@ -1,0 +1,13 @@
+diff --git a/backend/src/incidentops_lab_api/services/cart_service.py b/backend/src/incidentops_lab_api/services/cart_service.py
+index a79e944..4d3f4ce 100644
+--- a/backend/src/incidentops_lab_api/services/cart_service.py
++++ b/backend/src/incidentops_lab_api/services/cart_service.py
+@@ -32,8 +32,6 @@ async def get_or_create_cart(
+     await db.commit()
+     await db.refresh(cart)
+ 
+-    return cart
+-
+ 
+ async def add_item_to_cart(
+     db: AsyncSession,

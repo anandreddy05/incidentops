@@ -42,10 +42,12 @@ CHARS_PER_TOKEN = 4
 
 REPORT_TOOL = InvestigationReport.__name__
 
-SYSTEM_PROMPT = """
+PROMPT_INTRO = """
 You are an experienced Site Reliability Engineer investigating one production
 incident. Find its root cause with the read-only tools you are given.
+""".strip()
 
+PROMPT_STEPS = """
 How to investigate, cheapest first:
 1. Call get_incident_events and find_symbols_for_frames together.
 2. Decide from the exception type and message whether the code is a suspect.
@@ -65,7 +67,9 @@ How to investigate, cheapest first:
    message. Use grep_repository only when the graph tools do not help.
 6. Stop as soon as the evidence explains the incident. Then reply with a short
    conclusion and no tool call.
+""".strip()
 
+PROMPT_RULES = """
 How to read the metrics:
 - target_up false or up_ratio below 1 during the incident: the service itself
   was down, restarting or unreachable.
@@ -94,6 +98,10 @@ Rules:
 - Confidence: 0.9 or more only if you read the faulty code or the error leaves
   no other explanation; below 0.5 if you are guessing.
 """.strip()
+
+# PROMPT_STEPS names the tools, so an agent with other tools (the naive baseline
+# of the evals) replaces that part only.
+SYSTEM_PROMPT = f"{PROMPT_INTRO}\n\n{PROMPT_STEPS}\n\n{PROMPT_RULES}"
 
 RETRY_PROMPT = (
     "Your last reply was empty. Call a tool, or state your conclusion in text."
@@ -163,7 +171,9 @@ def _parse_report(response: AIMessage) -> InvestigationReport:
     raise InvalidReportError(f"The reply did not call {REPORT_TOOL}")
 
 
-def build_investigation_graph(tools: Sequence[BaseTool]):
+def build_investigation_graph(
+    tools: Sequence[BaseTool], system_prompt: str = SYSTEM_PROMPT
+):
     """Compile the agent graph: ``agent`` and ``tools`` alternate until
     ``write_report`` ends the run.
 
@@ -202,7 +212,7 @@ def build_investigation_graph(tools: Sequence[BaseTool]):
 
     async def agent_node(state: InvestigationState) -> dict[str, Any]:
         """Call the model on the system prompt plus the conversation so far."""
-        prompt = [SystemMessage(SYSTEM_PROMPT), *state["messages"]]
+        prompt = [SystemMessage(system_prompt), *state["messages"]]
         response = await agent_llm.ainvoke(prompt)
         update = {"tokens_used": _tokens(prompt, response), "llm_calls": 1}
         if not response.tool_calls and not str(response.content).strip():
@@ -228,7 +238,7 @@ def build_investigation_graph(tools: Sequence[BaseTool]):
         invalid.
         """
         reason = stop_reason(state)
-        prompt = [SystemMessage(SYSTEM_PROMPT), *state["messages"]]
+        prompt = [SystemMessage(system_prompt), *state["messages"]]
         # Providers reject a history with unanswered tool calls.
         prompt += [
             ToolMessage("Not executed: limit reached.", tool_call_id=call["id"])

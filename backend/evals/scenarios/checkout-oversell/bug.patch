@@ -1,0 +1,14 @@
+diff --git a/backend/src/incidentops_lab_api/services/order_service.py b/backend/src/incidentops_lab_api/services/order_service.py
+index 69fc847..86f4116 100644
+--- a/backend/src/incidentops_lab_api/services/order_service.py
++++ b/backend/src/incidentops_lab_api/services/order_service.py
+@@ -53,9 +53,6 @@ async def checkout(
+             if product is None or not product.is_active:
+                 raise ValueError(f"Product unavailable: {cart_item.product_id}")
+ 
+-            if cart_item.quantity > product.stock_quantity:
+-                raise ValueError(f"Insufficient stock for {product.name}")
+-
+         # Calculate the total using database product prices.
+         total_amount = sum(
+             (products[item.product_id].price * item.quantity for item in cart.items),

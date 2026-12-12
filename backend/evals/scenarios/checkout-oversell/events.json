@@ -1,0 +1,299 @@
+[
+  {
+    "event_type": "http.server.error",
+    "service": "incidentops-lab",
+    "environment": "production",
+    "severity": "error",
+    "message": "HTTP 500 response from IncidentOps Lab",
+    "attributes": {
+      "method": "POST",
+      "path": "/api/v1/orders/checkout",
+      "route": "/api/v1/orders/checkout",
+      "status_code": 500,
+      "exception_type": "sqlalchemy.exc.IntegrityError",
+      "exception_message": "(psycopg.errors.CheckViolation) new row for relation \"products\" violates check constraint \"ck_products_stock_nonnegative\"\nDETAIL:  Failing row contains (23ad0b44-1089-4305-b311-2709de3d72a8, Desk Lamp, null, LAMP-1, 25.00, -1, Home, null, t, 2026-12-12 07:18:41.655495+00, 2026-12-12 07:18:42.222699+00).\n[SQL: UPDATE products SET stock_quantity=%(stock_quantity)s::INTEGER, updated_at=now() WHERE products.id = %(products_id)s::UUID]\n[parameters: {'stock_quantity': -1, 'products_id': UUID('23ad0b44-1089-4305-b311-2709de3d72a8')}]\n(Background on this error at: https://sqlalche.me/e/21/gkpj)",
+      "stack_frames": [
+        {
+          "file": "/srv/incidentops-lab/backend/src/incidentops_lab_api/main.py",
+          "line": 85,
+          "function": "request_context_middleware"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py",
+          "line": 179,
+          "function": "call_next"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/starlette/middleware/base.py",
+          "line": 149,
+          "function": "coro"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/starlette/middleware/exceptions.py",
+          "line": 63,
+          "function": "__call__"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py",
+          "line": 53,
+          "function": "wrapped_app"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py",
+          "line": 42,
+          "function": "wrapped_app"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/fastapi/middleware/asyncexitstack.py",
+          "line": 18,
+          "function": "__call__"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/starlette/routing.py",
+          "line": 683,
+          "function": "__call__"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/fastapi/routing.py",
+          "line": 2929,
+          "function": "app"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/fastapi/routing.py",
+          "line": 1916,
+          "function": "handle"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/fastapi/routing.py",
+          "line": 3015,
+          "function": "handle"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/fastapi/routing.py",
+          "line": 1945,
+          "function": "_handle_selected"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/fastapi/routing.py",
+          "line": 1373,
+          "function": "handle"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/fastapi/routing.py",
+          "line": 175,
+          "function": "app"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py",
+          "line": 53,
+          "function": "wrapped_app"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/starlette/_exception_handler.py",
+          "line": 42,
+          "function": "wrapped_app"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/fastapi/routing.py",
+          "line": 161,
+          "function": "app"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/fastapi/routing.py",
+          "line": 762,
+          "function": "app"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/fastapi/routing.py",
+          "line": 381,
+          "function": "run_endpoint_function"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/src/incidentops_lab_api/api/routes/orders.py",
+          "line": 29,
+          "function": "checkout_order"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/src/incidentops_lab_api/services/order_service.py",
+          "line": 114,
+          "function": "checkout"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/sqlalchemy/ext/asyncio/session.py",
+          "line": 1309,
+          "function": "commit"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/sqlalchemy/util/concurrency.py",
+          "line": 216,
+          "function": "greenlet_spawn"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/sqlalchemy/orm/session.py",
+          "line": 2177,
+          "function": "commit"
+        },
+        {
+          "file": "<sqlalchemy generated _go() wrapper for sqlalchemy.orm.session.SessionTransaction.commit>",
+          "line": 2,
+          "function": "commit"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/sqlalchemy/orm/state_changes.py",
+          "line": 137,
+          "function": "_go"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/sqlalchemy/orm/session.py",
+          "line": 1412,
+          "function": "commit"
+        },
+        {
+          "file": "<sqlalchemy generated _go() wrapper for sqlalchemy.orm.session.SessionTransaction._prepare_impl>",
+          "line": 2,
+          "function": "_prepare_impl"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/sqlalchemy/orm/state_changes.py",
+          "line": 137,
+          "function": "_go"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/sqlalchemy/orm/session.py",
+          "line": 1386,
+          "function": "_prepare_impl"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/sqlalchemy/orm/session.py",
+          "line": 4626,
+          "function": "flush"
+        },
+        {
+          "file": "<sqlalchemy generated warned() wrapper for sqlalchemy.orm.session.Session._flush>",
+          "line": 2,
+          "function": "_flush"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/sqlalchemy/util/deprecations.py",
+          "line": 281,
+          "function": "warned"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/sqlalchemy/orm/session.py",
+          "line": 4769,
+          "function": "_flush"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/sqlalchemy/util/langhelpers.py",
+          "line": 166,
+          "function": "__exit__"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/sqlalchemy/orm/session.py",
+          "line": 4730,
+          "function": "_flush"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/sqlalchemy/orm/unitofwork.py",
+          "line": 467,
+          "function": "execute"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/sqlalchemy/orm/unitofwork.py",
+          "line": 643,
+          "function": "execute"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/sqlalchemy/orm/persistence.py",
+          "line": 84,
+          "function": "_save_obj"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/sqlalchemy/orm/persistence.py",
+          "line": 929,
+          "function": "_emit_update_statements"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/sqlalchemy/engine/base.py",
+          "line": 1494,
+          "function": "execute"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/sqlalchemy/sql/elements.py",
+          "line": 534,
+          "function": "_execute_on_connection"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/sqlalchemy/engine/base.py",
+          "line": 1714,
+          "function": "_execute_clauseelement"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/sqlalchemy/engine/base.py",
+          "line": 1868,
+          "function": "_execute_context"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/sqlalchemy/engine/base.py",
+          "line": 1996,
+          "function": "_exec_single_context"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/sqlalchemy/engine/base.py",
+          "line": 2351,
+          "function": "_handle_dbapi_exception"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/sqlalchemy/engine/base.py",
+          "line": 1977,
+          "function": "_exec_single_context"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/sqlalchemy/engine/default.py",
+          "line": 1192,
+          "function": "do_execute"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/sqlalchemy/connectors/asyncio.py",
+          "line": 258,
+          "function": "execute"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/sqlalchemy/connectors/asyncio.py",
+          "line": 412,
+          "function": "_handle_exception"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/sqlalchemy/connectors/asyncio.py",
+          "line": 409,
+          "function": "_handle_exception_no_connection"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/sqlalchemy/connectors/asyncio.py",
+          "line": 256,
+          "function": "execute"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/sqlalchemy/util/concurrency.py",
+          "line": 171,
+          "function": "await_"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/sqlalchemy/util/concurrency.py",
+          "line": 209,
+          "function": "greenlet_spawn"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/sqlalchemy/dialects/postgresql/psycopg.py",
+          "line": 630,
+          "function": "_execute_async"
+        },
+        {
+          "file": "/srv/incidentops-lab/backend/.venv/lib/python3.13/site-packages/psycopg/cursor_async.py",
+          "line": 117,
+          "function": "execute"
+        }
+      ]
+    }
+  }
+]
