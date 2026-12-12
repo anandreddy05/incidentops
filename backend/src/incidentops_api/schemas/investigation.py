@@ -137,6 +137,22 @@ class StoredReport(BaseModel):
     stop_reason: StopReason
 
 
+class CodeSnippet(BaseModel):
+    """Source of one symbol that a report refers to.
+
+    Read from the target repository's checkout as it is now, not as it was
+    during the investigation. ``source`` starts at ``start_line``;
+    ``truncated`` means that it ends before ``end_line``.
+    """
+
+    symbol_id: str
+    file: str
+    start_line: int
+    end_line: int
+    source: str
+    truncated: bool
+
+
 class InvestigationCreate(BaseModel):
     """Body for creating an investigation. Unused: the API takes the incident ID
     from the URL path.

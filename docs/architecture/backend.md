@@ -7,14 +7,15 @@ Python 3.13 package `incidentops_api` under `backend/src/` (src layout, built wi
 ```text
 backend/src/incidentops_api/
 ├── main.py            # FastAPI app, lifespan (Neo4j connect/close), /health
-├── api.py             # APIRouter prefix /api/v1: incidents, events, investigations, repository ingestion
+├── api.py             # APIRouter prefix /api/v1: incidents, events, investigations, metrics, repository ingestion
 ├── models.py          # SQLAlchemy ORM models (see data-model.md)
-├── schemas/           # Pydantic v2 request/response models: incident, event, investigation, repository
+├── schemas/           # Pydantic v2 request/response models: incident, event, investigation, metrics, repository
 ├── services/
 │   ├── investigation_service.py  # background agent run: claim, run, store report
 │   ├── investigation_context.py  # what the agent may read; caps, evidence check
 │   ├── metrics_service.py        # Prometheus metrics of the target service
 │   ├── telemetry_service.py      # stack-frame normalization, incident fingerprint
+│   ├── usage_service.py          # outcomes, tokens, cost and latency of all investigations
 │   ├── ingestion_service.py      # background repository → graph ingestion
 │   ├── step_recorder.py          # StepRecorder: LLM/tool calls → agent_steps
 │   └── evidence_service.py       # search_source_code(): substring grep
@@ -49,6 +50,8 @@ All under `/api/v1` except health. Defined in `api.py` and `main.py`.
 | GET | `/investigations/{investigation_id}` | Status, report (category, root cause, function to change, confidence, evidence, suggested actions), error, tokens, cost, latency. 404 if unknown |
 | POST | `/investigations/{investigation_id}/run` | 202: start the investigation agent in the background. 404 if unknown, 409 if not `pending`, 503 if no LLM is configured (the investigation stays `pending`) |
 | GET | `/investigations/{investigation_id}/steps` | Trace: LLM and tool calls in start order, with tokens, cost, latency and error. 404 if unknown |
+| GET | `/investigations/{investigation_id}/snippets` | Source of the report's function to change and verified code evidence, read from the checkout as it is now. Takes no path or symbol parameter. Symbols that are gone are left out. 404 if unknown, 503 if code has to be read and Neo4j is unavailable |
+| GET | `/metrics/summary` | Investigations by status and category; tokens, cost and latency (p50, p95) of the agent runs that ended. Cost is `null` when no run was priced |
 | POST | `/repositories/ingest` | 202: analyze the target repository (`EVIDENCE_REPO_PATH`, never a request parameter) and replace its Neo4j subgraph in the background. 503 if the path is not configured or Neo4j is unavailable |
 | GET | `/repositories/ingestions/{ingestion_id}` | Ingestion status (`pending`/`running`/`completed`/`failed`), `commit_sha`, `stats` (counts read back from Neo4j, the builder's `expected` counts, and `summaries`: counts, LLM calls, tokens, cost), `error` |
 | GET | `/health` | `healthy` (200), `degraded` when Neo4j is unavailable (200), `unhealthy` when PostgreSQL is down (503). Body: `status` plus per-dependency `dependencies` |
@@ -128,7 +131,6 @@ Decided 2026-12-11 for [plan.md](../../plan.md). 📋 Not implemented.
 | GET | `/remediations/{id}/steps` | 12 | Coding agent trace |
 | POST | `/remediations/{id}/approve` | 13 | Record approval, resume, push branch and open PR |
 | POST | `/remediations/{id}/reject` | 13 | Record rejection with comment, resume to revise |
-| GET | `/metrics/summary` | 11 | Aggregate tokens, cost, latency and outcomes |
 
 ### New settings
 

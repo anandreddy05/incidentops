@@ -1,8 +1,9 @@
-"""HTTP API under ``/api/v1``: incidents, telemetry intake, investigations and
-repository ingestion.
+"""HTTP API under ``/api/v1``: incidents, telemetry intake, investigations,
+metrics and repository ingestion.
 
 Handlers are synchronous, so FastAPI runs them in its thread pool, except
-``ingest_repository``, which needs the async Neo4j driver. Each request gets
+``ingest_repository`` and ``list_investigation_snippets``, which need the async
+Neo4j driver. Each request gets
 its own session from :func:`get_db` and commits explicitly.
 """
 
@@ -36,15 +37,20 @@ from incidentops_api.schemas.incident import (
     IncidentUpdate,
 )
 from incidentops_api.schemas.investigation import (
+    CodeSnippet,
     InvestigationResponse,
+    StoredReport,
 )
+from incidentops_api.schemas.metrics import MetricsSummaryResponse
 from incidentops_api.schemas.repository import RepositoryIngestionResponse
 from incidentops_api.services.ingestion_service import (
     repository_name,
     run_ingestion,
 )
+from incidentops_api.services.investigation_context import GraphUnavailableError
 from incidentops_api.services.investigation_service import (
     claim_investigation,
+    read_report_snippets,
     run_investigation,
 )
 from incidentops_api.services.step_recorder import RUN_INVESTIGATION, list_steps
@@ -52,6 +58,7 @@ from incidentops_api.services.telemetry_service import (
     compute_fingerprint,
     normalize_event_attributes,
 )
+from incidentops_api.services.usage_service import summarize_investigations
 
 router = APIRouter(prefix="/api/v1", tags=["IncidentOps"])
 
@@ -424,6 +431,50 @@ def list_investigation_steps(
         )
 
     return list_steps(db, RUN_INVESTIGATION, investigation_id)
+
+
+@router.get(
+    "/investigations/{investigation_id}/snippets",
+    response_model=list[CodeSnippet],
+)
+async def list_investigation_snippets(
+    investigation_id: uuid.UUID,
+    db: Annotated[Session, Depends(get_db)],
+) -> list[CodeSnippet]:
+    """Source of the function to change and of the code cited as evidence.
+
+    Takes no file or symbol parameter: only verified symbols of this report are
+    readable. Empty without a report; ``404`` if the investigation does not
+    exist, ``503`` if code has to be read and Neo4j is unavailable.
+    """
+    investigation = await run_in_threadpool(db.get, Investigation, investigation_id)
+
+    if investigation is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Investigation not found",
+        )
+
+    if investigation.report is None:
+        return []
+
+    try:
+        return await read_report_snippets(
+            StoredReport.model_validate(investigation.report)
+        )
+    except GraphUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
+
+
+@router.get("/metrics/summary", response_model=MetricsSummaryResponse)
+def get_metrics_summary(
+    db: Annotated[Session, Depends(get_db)],
+) -> MetricsSummaryResponse:
+    """Outcomes, tokens, cost and latency over all investigations."""
+    return summarize_investigations(db)
 
 
 @router.post(

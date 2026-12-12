@@ -76,10 +76,14 @@ Maps README capabilities ([requirements](requirements.md) IDs) to the code as of
 |---|---|---|
 | EVAL-1…3 | Scenario set, scorecard, naive baseline | ✅ `backend/evals/` (plan Step 10): 9 scenarios; the graph-guided agent does not clearly beat the baseline ([results](../engineering/testing.md#results)) |
 | EVAL-4 | Fix success via hidden tests | 📋 plan Step 15 |
-| EVAL-5 | Metrics summary API | 📋 plan Step 11 |
+| EVAL-5 | Metrics summary API | ✅ `GET /api/v1/metrics/summary` (plan Step 11), `tests/test_dashboard_api.py` |
 
 ## Dashboard
 
 | Req | Capability | Status |
 |---|---|---|
-| UI-1…5 | Next.js + React Flow dashboard | 📋 No frontend exists in this repository. MVP views: plan Steps 11 and 16; graph explorer post-MVP |
+| UI-1 | Architecture and call graph visualization | 📋 post-MVP |
+| UI-2 | Source-code exploration | ⚠️ Only the code a report refers to (plan Step 11); exploration post-MVP |
+| UI-3 | Incidents, investigation timelines, evidence | ✅ `frontend/` (plan Step 11), verified in a browser |
+| UI-4 | Agent execution monitoring | ✅ Live step timeline and metrics page (plan Step 11), verified in a browser |
+| UI-5 | Diff, validation, approval and audit views | 📋 plan Step 16 |

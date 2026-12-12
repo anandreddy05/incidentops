@@ -17,6 +17,7 @@ from typing import Any
 
 from fastapi.concurrency import run_in_threadpool
 from langchain_core.tools import BaseTool
+from neo4j.exceptions import DriverError, Neo4jError
 from sqlalchemy import update
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -30,12 +31,16 @@ from incidentops_api.core.neo4j import neo4j_connection
 from incidentops_api.graph.queries import GraphQueryService
 from incidentops_api.models import Investigation
 from incidentops_api.schemas.investigation import (
+    CodeSnippet,
     ReportCategory,
     StopReason,
     StoredReport,
 )
 from incidentops_api.services.ingestion_service import repository_name
-from incidentops_api.services.investigation_context import InvestigationContext
+from incidentops_api.services.investigation_context import (
+    GraphUnavailableError,
+    InvestigationContext,
+)
 from incidentops_api.services.metrics_service import PrometheusMetrics
 from incidentops_api.services.step_recorder import (
     RUN_INVESTIGATION,
@@ -48,6 +53,7 @@ logger = logging.getLogger(__name__)
 
 MAX_ERROR_LENGTH = 2_000
 RUN_TIMEOUT_SECONDS = 900
+MAX_SNIPPET_CHARS = 40_000
 INTERRUPTED = "interrupted"
 
 
@@ -122,6 +128,56 @@ def fail_interrupted_investigations(session_factory: sessionmaker[Session]) -> i
         )
         db.commit()
         return result.rowcount
+
+
+def _cited_symbols(report: StoredReport) -> list[str]:
+    """Verified symbols of a report, the function to change first."""
+    cited = [report.function_to_change] if report.function_to_change else []
+    cited += [item for item in report.evidence if item.kind == "code"]
+    return list(
+        dict.fromkeys(
+            item.symbol_id for item in cited if item.verified and item.symbol_id
+        )
+    )
+
+
+async def read_report_snippets(report: StoredReport) -> list[CodeSnippet]:
+    """Source of the code a report refers to, for showing it to a human.
+
+    Only symbols that the backend verified when it stored the report are read.
+    Symbols that are no longer in the graph, or whose file is gone, are left
+    out.
+
+    Raises:
+        GraphUnavailableError: Neo4j cannot be queried.
+    """
+    symbol_ids = _cited_symbols(report)
+    if not symbol_ids:
+        return []
+    graph = await _graph_queries()
+    if graph is None:
+        raise GraphUnavailableError("The knowledge graph is unavailable")
+
+    snippets = []
+    for symbol_id in symbol_ids:
+        try:
+            symbol = await graph.get_source(symbol_id)
+        except (DriverError, Neo4jError) as exc:
+            raise GraphUnavailableError("The knowledge graph is unavailable") from exc
+        except (OSError, ValueError) as exc:
+            logger.warning("Could not read the source of %s: %s", symbol_id, exc)
+            continue
+        if symbol is None:
+            continue
+        source = symbol["source"]
+        truncated = len(source) > MAX_SNIPPET_CHARS
+        if truncated:
+            # Whole lines only.
+            source = source[:MAX_SNIPPET_CHARS].rpartition("\n")[0]
+        snippets.append(
+            CodeSnippet(**{**symbol, "source": source}, truncated=truncated)
+        )
+    return snippets
 
 
 def _load(db: Session, investigation_id: uuid.UUID) -> Investigation:

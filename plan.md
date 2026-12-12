@@ -208,17 +208,19 @@ Milestone A alone is a complete resume project. Do not start B until A is demoab
 
 **Follow-up 2026-12-12: `function_to_change`.** Code reports now name the file and function to fix, checked against the graph; Step 12 should start from it. Right function: graph 13 → 16 of 18, naive 13 → 14 of 18 (commit `440b81b`, 27 runs per agent, none failed, 26,049 / 20,592 mean tokens). The first version, an optional nested field, made 20 of 54 runs fail because Sarvam leaves such fields out; the evals caught it, the tests with a fake LLM could not. Full suite 280 passed, 2 skipped. All versions and numbers: [testing.md](docs/engineering/testing.md#history-the-function-to-change). The gate still does not catch wrong functions.
 
-### Step 11: Frontend v1 ⬜
+### Step 11: Frontend v1 ✅
 
 **Goal:** Milestone A is demoable in a browser.
 
-- [ ] Next.js app in `frontend/`.
-- [ ] Incidents list; incident page with events and stack trace.
-- [ ] Investigation page: status, report (category, root cause, confidence, evidence with code snippets), step timeline with tokens/cost/latency.
-- [ ] Metrics page: totals and averages from a `GET /api/v1/metrics/summary` endpoint.
-- [ ] Optional: React Flow view of the graph nodes the agent visited.
+- [x] Next.js app in `frontend/`.
+- [x] Incidents list; incident page with events and stack trace.
+- [x] Investigation page: status, report (category, root cause, confidence, evidence with code snippets), step timeline with tokens/cost/latency.
+- [x] Metrics page: totals and averages from a `GET /api/v1/metrics/summary` endpoint.
+- [ ] Optional: React Flow view of the graph nodes the agent visited. Skipped: the step timeline shows the same path.
 
 **Done when:** the whole Milestone A flow can be shown in the browser in under 2 minutes.
+
+**Verified 2026-12-12:** `test_dashboard_api.py` (7); full suite 287 passed, 2 skipped with Neo4j running; ruff clean; frontend lint, type check and build clean; no migration. Live on `sarvam-105b`, scripted in Edge against a temporary lab clone with the `cart-missing-return` bug and a throwaway database: error → incident listed 5 s → stack trace → Investigate → report at 22 s naming `get_or_create_cart` (right; not the function that crashed), 45,269 tokens → metrics at 24 s, no console errors. The error was the recorded event of that eval scenario posted to the API, and its metrics were the scenario's; the lab itself was not running (lab → incident was verified in Step 4). Ingesting the clone came before and is not in the time. Also checked: the existing Postgres data, dark mode, a 390 px screen, API down, no LLM key. The clone and its subgraph were deleted; the lab checkout was not touched. Added to the plan: `GET /investigations/{id}/snippets`, because no endpoint returned code; it reads only verified symbols of that report. Decided: see [frontend.md](docs/architecture/frontend.md#decisions).
 
 ---
 

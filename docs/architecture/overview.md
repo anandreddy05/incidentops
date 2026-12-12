@@ -1,6 +1,6 @@
 # Architecture Overview
 
-The intended architecture is defined in the root [README.md](../../README.md#architecture). This page contrasts it with what exists. Subsystem details: [backend](backend.md), [data model](data-model.md), [code intelligence](code-intelligence.md), [knowledge graph](knowledge-graph.md), [agentic workflows](agentic-workflows.md).
+The intended architecture is defined in the root [README.md](../../README.md#architecture). This page contrasts it with what exists. Subsystem details: [backend](backend.md), [data model](data-model.md), [code intelligence](code-intelligence.md), [knowledge graph](knowledge-graph.md), [agentic workflows](agentic-workflows.md), [frontend](frontend.md).
 
 ## MVP target architecture
 
@@ -62,6 +62,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
+    UI[Dashboard<br/>Next.js, polling] --> API
     LAB[incidentops-lab<br/>posts HTTP 5xx events] -->|POST /api/v1/events| API[FastAPI app<br/>main.py + api.py]
     API -->|background| ING[ingestion_service<br/>Tree-sitter analysis + summaries]
     API -->|background| SVC[investigation_service]
@@ -86,7 +87,7 @@ flowchart TD
 | Tree-sitter | Deterministic structural analysis | Python parser + resolvers, persisted to Neo4j by ingestion |
 | LangGraph | Workflows, checkpoints, recovery | Investigation agent; no checkpointer |
 | Sarvam AI | Initial LLM | Used for code summaries and investigations |
-| Next.js / React Flow | Dashboard | Absent |
+| Next.js / React Flow | Dashboard | Incidents, investigations, traces and metrics ([frontend.md](frontend.md)); no React Flow |
 | Git integration, isolated validation runner | Patch generation and validation | Absent |
 
 ## Key cross-cutting relationships

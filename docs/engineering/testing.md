@@ -33,6 +33,7 @@ uv run python -m evals.run             # evals; live LLM, costs money (see below
 | `test_investigation_agent.py` | 11 | no | agent graph with a scripted model: loop, token budget, step limit, tool errors, invalid reports, LLM retries |
 | `test_investigation_context.py` | 15 | no | what the tools can read: incident scope, size caps, metrics at the time of the incident, evidence checks |
 | `test_evals.py` | 18 | 2 `neo4j` tests | eval harness: scenarios, patched clone, scoring, naive tools, a full run with a fake LLM |
+| `test_dashboard_api.py` | 7 | no | `GET /investigations/{id}/snippets` (only verified symbols, missing code, no Neo4j) and `GET /metrics/summary` |
 | `test_health.py` | 4 | no | `/health` healthy / degraded / unhealthy, startup without Neo4j |
 | `test_step_recorder.py` | 13 | no | `StepRecorder` on runs of a minimal agent graph with a fake chat model: rows, errors, parallel tools, resumed runs; `GET /investigations/{id}/steps` |
 | `test_llm.py` | 5 | 2 `live` tests call the LLM provider | Live: tool call round trip, structured output, `usage_metadata`. Offline: `compute_cost`, unknown provider |
@@ -50,6 +51,7 @@ API tests build an in-memory **SQLite** engine (`StaticPool`), run `Base.metadat
 
 ## Known test gaps
 
+- The frontend has no tests, only lint, type checking and the build ([frontend.md](../architecture/frontend.md#checks)).
 - The investigation agent is tested with a fake model. The quality of its answers is measured by the [evals](#evals), not by pytest.
 
 Conventions: the suite never needs Docker (done in Step 0). Live LLM tests are marked `live` and skipped unless `--live` is given (Step 1). Planned: Neo4j integration tests are marked `neo4j` and skipped when Neo4j is unreachable (Step 5); agent tests use a fake chat model.

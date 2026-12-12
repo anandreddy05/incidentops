@@ -1,10 +1,10 @@
 """Scoring: compare reports with the expected answers and add up a scorecard."""
 
-import math
 from collections.abc import Sequence
 from typing import Any
 
 from evals.scenarios import Scenario
+from incidentops_api.services.usage_service import percentile
 
 
 def blamed_location(report: dict[str, Any] | None) -> tuple[str | None, str | None]:
@@ -34,14 +34,6 @@ def score(
         "file_correct": file_correct,
         "function_correct": file_correct and function == scenario.function,
     }
-
-
-def percentile(values: Sequence[float], percent: float) -> float | None:
-    """Nearest-rank percentile: always one of the values."""
-    if not values:
-        return None
-    rank = max(1, math.ceil(percent / 100 * len(values)))
-    return sorted(values)[rank - 1]
 
 
 def _share(runs: Sequence[dict[str, Any]], key: str) -> dict[str, Any]:

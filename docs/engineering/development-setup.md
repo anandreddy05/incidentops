@@ -8,6 +8,7 @@ Commands were checked against the repository on 2026-12-10/11. Where a command w
 |---|---|
 | Python | 3.13 (`backend/.python-version`; `requires-python >=3.13`) |
 | uv | 0.11.1 |
+| Node.js and npm (dashboard) | 26.12.1, 11.17.0 |
 | Docker Desktop with Compose | required for PostgreSQL and Neo4j |
 
 Development so far has been on Windows; paths in `.env.example` use Windows form (`D:/...`).
@@ -46,6 +47,13 @@ uv run alembic upgrade head              # apply migrations
 uv run uvicorn incidentops_api.main:app --reload
 ```
 
+From `frontend/`, with the backend running:
+
+```bash
+npm install
+npm run dev                              # dashboard on http://localhost:3100
+```
+
 | Command | Verification |
 |---|---|
 | `docker compose config --services` | Run; lists `neo4j`, `postgres` |
@@ -54,6 +62,8 @@ uv run uvicorn incidentops_api.main:app --reload
 | `uv sync --dev` | Not executed (environment already synced) |
 
 Once running: API `http://127.0.0.1:8000`, Swagger `/docs`, health `/health`.
+
+Dashboard commands and design: [frontend.md](../architecture/frontend.md). `INCIDENTOPS_API_URL` (environment of the dashboard, not the root `.env`) changes the backend it talks to.
 
 ## Docker services
 

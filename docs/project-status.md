@@ -4,11 +4,11 @@
 
 ## Current plan step
 
-**Step 11: Frontend v1** (not started). Step 0 (baseline), Step 1 (LLM provider check; Sarvam stays the provider), Step 2 (cross-file resolution), Step 3 (docstrings, signatures, decorators, routes, source hashes), Step 4 (stack traces in telemetry), Step 5 (knowledge graph in Neo4j) and Step 6 (summaries) ✅ 2026-12-11; Step 7 (agent observability), Step 8 (investigation agent), Step 9 (not-code branch) and Step 10 (evals v1) ✅ 2026-12-12. Scope decided 2026-12-11: build the core incident flow as an MVP; onboarding features, revisions, auth and deployment are deferred.
+**Step 12: Coding agent** (not started). Milestone A is done. Step 0 (baseline), Step 1 (LLM provider check; Sarvam stays the provider), Step 2 (cross-file resolution), Step 3 (docstrings, signatures, decorators, routes, source hashes), Step 4 (stack traces in telemetry), Step 5 (knowledge graph in Neo4j) and Step 6 (summaries) ✅ 2026-12-11; Step 7 (agent observability), Step 8 (investigation agent), Step 9 (not-code branch), Step 10 (evals v1) and Step 11 (frontend v1) ✅ 2026-12-12. Scope decided 2026-12-11: build the core incident flow as an MVP; onboarding features, revisions, auth and deployment are deferred.
 
 ## Summary
 
-IncidentOps is an early-stage backend. Measured against the README vision it is roughly 10–15% done; against the MVP in [plan.md](../plan.md) Steps 0–10 are done. Incident and telemetry intake work end to end with `incidentops-lab`, and unhandled lab errors arrive with the exception type and stack frames mapped to repository-relative paths. A Tree-sitter analyzer resolves cross-file calls with canonical symbol IDs, and `POST /api/v1/repositories/ingest` writes the result to Neo4j as the shared knowledge graph (files, classes, functions, imports, calls); a query service finds the symbol for a stack frame, its callers and callees, and its source. Ingestion also gives every function and class node a one- or two-sentence summary (from its docstring, or from Sarvam, cached in Postgres by source hash so re-ingestion costs no LLM calls). An LLM agent investigates incidents in the background: from the stack frames it follows the graph to the suspected functions, reads only their source, and stores a structured report with category, root cause, confidence, checked evidence and suggested actions, within a token budget. For failures outside the code it reads the service's metrics from the lab Prometheus. Only confident code reports may go on to remediation; the rest are marked `needs_review`. Every LLM and tool call of a traced run is recorded in Postgres (`agent_steps`) with tokens, cost, latency and errors. Evals measure the agent on 9 recorded failures against a naive baseline. Sarvam was verified live for tool calling, structured output and token usage. There is no frontend.
+IncidentOps is an early-stage backend. Measured against the README vision it is roughly 10–15% done; against the MVP in [plan.md](../plan.md) Steps 0–11 are done. Incident and telemetry intake work end to end with `incidentops-lab`, and unhandled lab errors arrive with the exception type and stack frames mapped to repository-relative paths. A Tree-sitter analyzer resolves cross-file calls with canonical symbol IDs, and `POST /api/v1/repositories/ingest` writes the result to Neo4j as the shared knowledge graph (files, classes, functions, imports, calls); a query service finds the symbol for a stack frame, its callers and callees, and its source. Ingestion also gives every function and class node a one- or two-sentence summary (from its docstring, or from Sarvam, cached in Postgres by source hash so re-ingestion costs no LLM calls). An LLM agent investigates incidents in the background: from the stack frames it follows the graph to the suspected functions, reads only their source, and stores a structured report with category, root cause, confidence, checked evidence and suggested actions, within a token budget. For failures outside the code it reads the service's metrics from the lab Prometheus. Only confident code reports may go on to remediation; the rest are marked `needs_review`. Every LLM and tool call of a traced run is recorded in Postgres (`agent_steps`) with tokens, cost, latency and errors. Evals measure the agent on 9 recorded failures against a naive baseline. Sarvam was verified live for tool calling, structured output and token usage. A Next.js dashboard shows incidents, stack traces, investigations with their code and agent steps, and metrics. There is no coding agent.
 
 ## Eval results
 
@@ -31,6 +31,7 @@ IncidentOps is an early-stage backend. Measured against the README vision it is 
 | Investigation agent (Step 8): background run with token budget, 7 read-only graph-backed tools, structured report with checked evidence, failure and restart handling, `GET /api/v1/investigations/{id}` | 30 tests with a fake LLM (2026-12-12). Live on Sarvam: right file and function on both bugs planted in a lab clone, 21,000 and 30,000 tokens, about 5 s each; budget cutoff and recovery from a killed API checked ([plan.md](../plan.md) Step 8) |
 | Not-code branch (Step 9): `query_metrics` over the lab Prometheus, metric evidence with stored values, confidence gate (`completed` or `needs_review`) | 23 new tests (2026-12-12). Live on Sarvam with a temporary lab, one run each: stopped database → `infrastructure`, wrong password → `configuration`, both `needs_review`; planted bug → `code`, `completed` ([plan.md](../plan.md) Step 9) |
 | Evals (Step 10): 9 scenarios with recorded telemetry, `python -m evals.run`, naive baseline, scorecard, results in `backend/evals/results/` | `test_evals.py` (18, two against the live Neo4j) and, at the current report format, 54 live investigations, none failed (2026-12-12, [plan.md](../plan.md) Step 10) |
+| Dashboard (Step 11): incidents, investigations with live step timeline and code snippets, metrics; `GET /investigations/{id}/snippets`, `GET /metrics/summary` | `test_dashboard_api.py` (7). Verified in Edge on 2026-12-12 with a live Sarvam run on a planted bug: from error to metrics page in 24 s ([plan.md](../plan.md) Step 11) |
 | PostgreSQL schema and migrations | `alembic current` at head `8673899e0321`, and `alembic check` found no drift (2026-12-10) |
 | Neo4j connectivity | Driver connected. Optional at startup: `uvicorn` with Neo4j unreachable started and `/health` returned `degraded` (2026-12-11) |
 | Knowledge graph in Neo4j: ingestion endpoint (background, status in `repository_ingestions`), idempotent re-ingest, constraints, full-text index, `GraphQueryService` (symbol at file+line, search, overview, callers/callees depth ≤ 2, imports, source) | `test_graph_builder.py`, `test_ingestion_api.py`, and `test_graph_neo4j.py` against the live Neo4j (2026-12-11). Live: the lab ingested twice via the API with identical counts (56 files, 167 symbols, 80 `CALLS`, 86 `IMPORTS`); callers checked against grep; lab `git status` unchanged ([plan.md](../plan.md) Step 5) |
@@ -55,7 +56,7 @@ Nothing at the moment.
 
 ## Missing
 
-**In the MVP plan:** coding agent, remediation evals, human approval with checkpointing, branch + PR, CI on the lab, frontend.
+**In the MVP plan:** coding agent, remediation evals, human approval with checkpointing, branch + PR, CI on the lab, remediation pages in the dashboard.
 
 **Deferred:** repository and revision model, public code-intelligence APIs, onboarding UI and Q&A, change impact, authentication, deployment, non-Python parsing. Full details: [capabilities.md](product/capabilities.md).
 
@@ -82,14 +83,15 @@ Nothing at the moment.
 
 | Check | Date | Result |
 |---|---|---|
-| `uv run pytest` (full, Neo4j and Postgres unreachable) | 2026-12-12 | **273 passed, 9 skipped** (2 `live`, 7 `neo4j`) in ~30 s |
-| `uv run pytest` (full, Neo4j running) | 2026-12-12 | **280 passed, 2 skipped** (`live`) |
+| `uv run pytest` (full, Neo4j and Postgres unreachable) | 2026-12-12 | **280 passed, 9 skipped** (2 `live`, 7 `neo4j`) in ~30 s |
+| `uv run pytest` (full, Neo4j running) | 2026-12-12 | **287 passed, 2 skipped** (`live`) |
 | `uv run ruff check src tests evals` | 2026-12-12 | **Clean** |
 | `uv run ruff format --check src tests evals` | 2026-12-12 | **Clean** |
+| Frontend: `npm run lint`, `typecheck`, `build` | 2026-12-12 | **Clean** |
 | `alembic check` | 2026-12-12 | No drift, at head `68c2c1ba4cb5` |
 | Live LLM call (`pytest tests/test_llm.py --live`) | 2026-12-11 | **2 passed** against `sarvam-105b` |
 | `uvicorn` server start | 2026-12-11 | Started with Neo4j up (`/health` → `healthy`) and unreachable (`/health` → `degraded`, 200) |
 
 ## Git working tree
 
-Branch `main`. All work committed on 2026-12-11: Step 0 in logical commits (dependencies, code intelligence, Neo4j and health, LLM/agent drafts, docs, baseline fixes), then Steps 1 to 6; Steps 7 to 10 on 2026-12-12. The Step 4 lab change in `incidentops-lab/backend/src/incidentops_lab_api/main.py` is left uncommitted in the lab for its owner. `.vscode/` is deliberately left untracked.
+Branch `main`. All work committed on 2026-12-11: Step 0 in logical commits (dependencies, code intelligence, Neo4j and health, LLM/agent drafts, docs, baseline fixes), then Steps 1 to 6; Steps 7 to 11 on 2026-12-12. The Step 4 lab change in `incidentops-lab/backend/src/incidentops_lab_api/main.py` is left uncommitted in the lab for its owner. `.vscode/` is deliberately left untracked.

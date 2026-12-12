@@ -22,6 +22,7 @@ Start with the root [CLAUDE.md](../CLAUDE.md) for a short orientation. **The bui
 | [architecture/code-intelligence.md](architecture/code-intelligence.md) | Work on scanning, Tree-sitter parsing, module/symbol/call resolution |
 | [architecture/knowledge-graph.md](architecture/knowledge-graph.md) | Work on Neo4j, graph schema, provenance |
 | [architecture/agentic-workflows.md](architecture/agentic-workflows.md) | Work on investigations, LangGraph agents, tools, LLM providers |
+| [architecture/frontend.md](architecture/frontend.md) | Work on the Next.js dashboard |
 | **Engineering** | |
 | [engineering/development-setup.md](engineering/development-setup.md) | Set up the environment, Docker services, migrations |
 | [engineering/testing.md](engineering/testing.md) | Run or write tests and lint |
