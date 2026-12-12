@@ -82,7 +82,7 @@ def agent(script_llm, monkeypatch):
     async def graph_queries():
         return FakeGraph(CHECKOUT, source="def checkout(user_id):")
 
-    monkeypatch.setattr(investigation_service, "_graph_queries", graph_queries)
+    monkeypatch.setattr(investigation_service, "graph_queries", graph_queries)
     return script_llm
 
 

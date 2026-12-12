@@ -226,18 +226,20 @@ Milestone A alone is a complete resume project. Do not start B until A is demoab
 
 ## Milestone B: Remediation
 
-### Step 12: Coding agent ⬜
+### Step 12: Coding agent ✅
 
 **Goal:** a proposed fix with a regression test, validated in a separate clone.
 
-- [ ] Workspace: clone the lab into `WORKSPACE_DIR/<remediation-id>` (outside both repositories), new branch `incidentops/fix-<short-id>`. Never touch the local lab checkout.
-- [ ] Tools: `get_symbol_overview`, `read_symbol_source`, `read_file`, `write_file`, `run_tests`. No shell tool.
-- [ ] Guardrails in code: paths must stay inside the workspace; at most `REMEDIATION_MAX_FILES` (default 5) files changed; existing test files cannot be edited or deleted (new test files only); `run_tests` runs a fixed command with a timeout; step limit and token budget.
-- [ ] Flow: write fix + regression test → run tests → on failure retry, at most 2 times → produce `git diff` and test results.
-- [ ] `remediations` table: investigation, status, branch, diff, test results, attempts, PR URL.
-- [ ] Lab tests need the lab's test database (lab Postgres on port 5434). Document this in setup.
+- [x] Workspace: clone the lab into `WORKSPACE_DIR/<remediation-id>` (outside both repositories), new branch `incidentops/fix-<short-id>`. Never touch the local lab checkout.
+- [x] Tools: `get_symbol_overview`, `read_symbol_source`, `read_file`, `write_file`, `run_tests`. No shell tool.
+- [x] Guardrails in code: paths must stay inside the workspace; at most `REMEDIATION_MAX_FILES` (default 5) files changed; existing test files cannot be edited or deleted (new test files only); `run_tests` runs a fixed command with a timeout; step limit and token budget.
+- [x] Flow: write fix + regression test → run tests → on failure retry, at most 2 times → produce `git diff` and test results.
+- [x] `remediations` table: investigation, status, branch, diff, test results, attempts, PR URL.
+- [x] Lab tests need the lab's test database (lab Postgres on port 5434). Documented in [development-setup.md](docs/engineering/development-setup.md#coding-agent).
 
 **Done when:** on a planted bug, the agent produces a diff whose tests pass, and the local lab checkout is unchanged.
+
+**Verified 2026-12-12:** `test_workspace.py` (28) and `test_remediations.py` (27); full suite 342 passed, 2 skipped with Neo4j running; ruff clean; migration `545df3a42b90` up, down and checked on Postgres. Live on `sarvam-105b` through the API, on temporary lab clones with the bug committed and a throwaway Postgres: all four planted bugs tried got a minimal, correct fix whose tests pass (`cart-missing-return` 2 test runs, 134,324 tokens, 94 s; `login-unknown-email` 1, 51,137, 38 s; `order-item-subtotal` 1, 81,729, 60 s; `checkout-wrong-attribute` 3, 197,688, 124 s). Each remediation started automatically after its investigation, and each regression test was checked by hand to fail without the fix. A hash over the lab checkout, `.git` included, was the same before and after. These are single runs made while tuning (six in all), not an eval (Step 15): an earlier `order-item-subtotal` run failed because the budget was then 150,000, and the first `cart-missing-return` run dropped blank lines in the whole file. Both led to changes ([agentic-workflows.md](docs/architecture/agentic-workflows.md#coding-agent)). Added to the plan: `GET /investigations/{id}/remediations`, to find a remediation that started automatically. Open: the model's tests run without an operating-system sandbox.
 
 ### Step 13: Human approval and push ⬜
 

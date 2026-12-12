@@ -32,6 +32,7 @@ logger = logging.getLogger(__name__)
 
 RUN_INVESTIGATION = "investigation"
 RUN_SUMMARY = "summary"
+RUN_REMEDIATION = "remediation"
 
 KIND_LLM = "llm"
 KIND_TOOL = "tool"
@@ -128,8 +129,9 @@ class StepRecorder(BaseCallbackHandler):
 
     Args:
         session_factory: Sessions for the inserts; independent of the caller's.
-        run_type: ``investigation`` or ``summary``, what ``run_id`` refers to.
-        run_id: ID of the investigation or repository ingestion.
+        run_type: ``investigation``, ``remediation`` or ``summary``: what
+            ``run_id`` refers to.
+        run_id: ID of the investigation, remediation or repository ingestion.
     """
 
     def __init__(

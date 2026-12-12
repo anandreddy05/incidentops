@@ -34,6 +34,8 @@ uv run python -m evals.run             # evals; live LLM, costs money (see below
 | `test_investigation_context.py` | 15 | no | what the tools can read: incident scope, size caps, metrics at the time of the incident, evidence checks |
 | `test_evals.py` | 18 | 2 `neo4j` tests | eval harness: scenarios, patched clone, scoring, naive tools, a full run with a fake LLM |
 | `test_dashboard_api.py` | 7 | no | `GET /investigations/{id}/snippets` (only verified symbols, missing code, no Neo4j) and `GET /metrics/summary` |
+| `test_workspace.py` | 28 | no (git) | The coding agent's clone: paths, test files, file limit, blank lines, diff, real pytest runs, timeout, environment |
+| `test_remediations.py` | 27 | no (git) | Remediation API and coding agent with a scripted model: retries, limits, guardrail errors, confidence gate, configuration, startup cleanup |
 | `test_health.py` | 4 | no | `/health` healthy / degraded / unhealthy, startup without Neo4j |
 | `test_step_recorder.py` | 13 | no | `StepRecorder` on runs of a minimal agent graph with a fake chat model: rows, errors, parallel tools, resumed runs; `GET /investigations/{id}/steps` |
 | `test_llm.py` | 5 | 2 `live` tests call the LLM provider | Live: tool call round trip, structured output, `usage_metadata`. Offline: `compute_cost`, unknown provider |
@@ -46,12 +48,15 @@ API tests build an in-memory **SQLite** engine (`StaticPool`), run `Base.metadat
 - `tests/conftest.py` also stubs `fail_interrupted_investigations`: the lifespan calls it with the real `SessionLocal`, which dependency overrides do not replace.
 - `tests/agent_fakes.py` has the scripted chat model and the fake graph for agent tests.
 - Tests that run the agent use an SQLite **file** (`tmp_path`), not `StaticPool`: tools and the step recorder use sessions in several threads, and on one shared connection closing a session rolls back another's uncommitted insert.
+- `tests/remediation_fakes.py` makes a small git repository laid out like the lab. Its tests run with IncidentOps' own interpreter instead of `uv sync`. `test_remediations.py` replaces the test run by a fast fake, except in tests marked `real_test_run`.
+- `tests/conftest.py` clears `WORKSPACE_DIR` and `LAB_TEST_DATABASE_URL`, so no test starts the coding agent by accident.
 - `test_health.py` monkeypatches `main.check_postgres` / `main.check_neo4j`. Import the module with `importlib.import_module("incidentops_api.main")`: the package also exports a stub function named `main` that shadows `from incidentops_api import main`.
 - PostgreSQL-specific behaviour and Alembic migrations are not exercised by tests.
 
 ## Known test gaps
 
 - The frontend has no tests, only lint, type checking and the build ([frontend.md](../architecture/frontend.md#checks)).
+- `uv sync` in a workspace and the lab's real suite are only covered by the live check of Step 12.
 - The investigation agent is tested with a fake model. The quality of its answers is measured by the [evals](#evals), not by pytest.
 
 Conventions: the suite never needs Docker (done in Step 0). Live LLM tests are marked `live` and skipped unless `--live` is given (Step 1). Planned: Neo4j integration tests are marked `neo4j` and skipped when Neo4j is unreachable (Step 5); agent tests use a fake chat model.

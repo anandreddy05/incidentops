@@ -45,7 +45,7 @@ def use_graph(monkeypatch):
         async def graph_queries():
             return graph
 
-        monkeypatch.setattr(investigation_service, "_graph_queries", graph_queries)
+        monkeypatch.setattr(investigation_service, "graph_queries", graph_queries)
 
     return use
 

@@ -12,7 +12,6 @@ from typing import Any
 
 from langchain_core.messages import (
     AIMessage,
-    BaseMessage,
     HumanMessage,
     SystemMessage,
     ToolMessage,
@@ -23,6 +22,7 @@ from langgraph.prebuilt import ToolNode
 from langgraph.types import RetryPolicy
 from pydantic import ValidationError
 
+from incidentops_api.agents.common import MAX_LLM_ATTEMPTS, count_tokens, tool_error
 from incidentops_api.agents.state import InvestigationState
 from incidentops_api.core.config import get_settings
 from incidentops_api.core.llm import call_options, get_llm
@@ -35,10 +35,7 @@ MAX_LLM_CALLS = 20
 # Tool results are capped one by one, so the number per turn is capped too.
 MAX_TOOL_CALLS_PER_TURN = 8
 MAX_REPORT_ATTEMPTS = 3
-MAX_LLM_ATTEMPTS = 3
 RETRY_INTERVAL_SECONDS = 1.0
-MAX_TOOL_ERROR_CHARS = 500
-CHARS_PER_TOKEN = 4
 
 REPORT_TOOL = InvestigationReport.__name__
 
@@ -131,26 +128,6 @@ def initial_message(incident: dict[str, Any]) -> HumanMessage:
     )
 
 
-def _tokens(prompt: Sequence[BaseMessage], response: AIMessage) -> int:
-    """Tokens of one call, input plus output.
-
-    Estimated from the text when the provider reports no usage, so the budget
-    always takes effect.
-    """
-    if usage := response.usage_metadata:
-        return usage["input_tokens"] + usage["output_tokens"]
-    characters = sum(
-        len(str(message.content)) + len(str(getattr(message, "tool_calls", "")))
-        for message in [*prompt, response]
-    )
-    return characters // CHARS_PER_TOKEN
-
-
-def _tool_error(error: Exception) -> str:
-    """Tool failures go back to the model, which can try something else."""
-    return f"Error: {type(error).__name__}: {error}"[:MAX_TOOL_ERROR_CHARS]
-
-
 def _parse_report(response: AIMessage) -> InvestigationReport:
     """The report in the model's tool call.
 
@@ -214,7 +191,7 @@ def build_investigation_graph(
         """Call the model on the system prompt plus the conversation so far."""
         prompt = [SystemMessage(system_prompt), *state["messages"]]
         response = await agent_llm.ainvoke(prompt)
-        update = {"tokens_used": _tokens(prompt, response), "llm_calls": 1}
+        update = {"tokens_used": count_tokens(prompt, response), "llm_calls": 1}
         if not response.tool_calls and not str(response.content).strip():
             # Reasoning can use up the output cap and leave nothing. Ask again
             # instead of reporting without evidence.
@@ -249,7 +226,7 @@ def build_investigation_graph(
         tokens = 0
         for attempt in range(1, MAX_REPORT_ATTEMPTS + 1):
             response = await report_llm.ainvoke(prompt)
-            tokens += _tokens(prompt, response)
+            tokens += count_tokens(prompt, response)
             try:
                 report = _parse_report(response)
                 break
@@ -272,7 +249,7 @@ def build_investigation_graph(
     )
     builder = StateGraph(InvestigationState)
     builder.add_node("agent", agent_node, retry_policy=retry)
-    builder.add_node("tools", ToolNode(tools, handle_tool_errors=_tool_error))
+    builder.add_node("tools", ToolNode(tools, handle_tool_errors=tool_error))
     builder.add_node("write_report", report_node, retry_policy=retry)
 
     builder.add_edge(START, "agent")

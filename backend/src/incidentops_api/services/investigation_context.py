@@ -88,7 +88,7 @@ def _cut(value: Any) -> Any:
     return value
 
 
-def _compact(overview: dict[str, Any]) -> dict[str, Any]:
+def compact_overview(overview: dict[str, Any]) -> dict[str, Any]:
     """An overview without empty fields, with long texts cut."""
     return {
         field: _cut(overview[field])
@@ -305,14 +305,14 @@ class InvestigationContext:
         for (file, line), frame in list(frames.items())[:MAX_FRAMES]:
             symbol = await graph.find_symbol_at(file, line)
             results.append(
-                {"frame": frame, "symbol": _compact(symbol) if symbol else None}
+                {"frame": frame, "symbol": compact_overview(symbol) if symbol else None}
             )
         return results
 
     async def search_symbols(self, query: str) -> list[dict[str, Any]]:
         """Best full-text matches on symbol names, docstrings and summaries."""
         matches = await self.graph.search_symbols(query, limit=MAX_SEARCH_RESULTS)
-        return [_compact(match) for match in matches]
+        return [compact_overview(match) for match in matches]
 
     async def get_symbol_overview(self, symbol_id: str) -> dict[str, Any]:
         """Signature, docstring, summary and location of one symbol.
@@ -323,7 +323,7 @@ class InvestigationContext:
         overview = await self.graph.get_overview(symbol_id)
         if overview is None:
             raise LookupError(f"Unknown symbol_id: {symbol_id}")
-        return _compact(overview)
+        return compact_overview(overview)
 
     async def get_neighbors(
         self, symbol_id: str, direction: Direction, depth: int = 1
@@ -340,7 +340,7 @@ class InvestigationContext:
         if not neighbors:
             # Tell "no neighbors" apart from a wrong ID.
             await self.get_symbol_overview(symbol_id)
-        return [_compact(neighbor) for neighbor in neighbors]
+        return [compact_overview(neighbor) for neighbor in neighbors]
 
     async def read_symbol_source(self, symbol_id: str) -> dict[str, Any]:
         """Source of one symbol with line numbers, cut at whole lines to at

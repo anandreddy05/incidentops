@@ -47,8 +47,11 @@ Maps README capabilities ([requirements](requirements.md) IDs) to the code as of
 
 | Req | Capability | Status |
 |---|---|---|
-| REM-1…5 | Patch proposals, diffs, isolated validation, review | 📋 Nothing implemented (plan Steps 12–13) |
-| REM-6…7 | Regression test per fix; revise on feedback | 📋 plan Steps 12–13 |
+| REM-1…2 | Patch proposals from a report, code found through the graph | ✅ `agents/coding_agent.py`, `services/remediation_service.py` (plan Step 12): starts after a confident code report or on request |
+| REM-3 | Reviewable diffs | ✅ `remediations.diff`, `GET /api/v1/remediations/{id}`; reasoning and evidence are in the investigation's report |
+| REM-4 | Validation in an isolated clone | ⚠️ `services/workspace.py`: separate clone, the lab's whole suite. The tests run without an operating-system sandbox |
+| REM-5, REM-7 | Review, approval, revise on feedback | 📋 plan Step 13 |
+| REM-6 | Regression test per fix | ✅ Required and must run and pass (plan Step 12). That it fails without the fix is not checked |
 | REM-8…9 | Branch + PR after approval; CI on the lab | 📋 plan Steps 13–14 |
 
 ## Knowledge graph
@@ -63,11 +66,11 @@ Maps README capabilities ([requirements](requirements.md) IDs) to the code as of
 
 | Req | Capability | Status | Where / notes |
 |---|---|---|---|
-| HITL-1 | Controlled tool execution | ✅ | Investigation tools are read-only, bound to one incident and size-capped in `InvestigationContext` |
+| HITL-1 | Controlled tool execution | ✅ | Investigation tools are read-only, bound to one incident and size-capped in `InvestigationContext`. The coding agent's file and test rules are in `Workspace` and `RemediationContext` |
 | HITL-2 | Timeouts / retries / failure handling | ✅ | Investigations: LLM retries, run timeout, `failed` with error, interrupted runs marked at startup (plan Step 8). Ingestions lack the startup cleanup |
 | HITL-3 | State persistence and recovery | 📋 | No LangGraph checkpointer |
 | HITL-4…6 | Human review, approval checkpoints, audit | 📋 | No tables or APIs for approvals. Execution history exists in `agent_steps` (NFR-5) |
-| NFR-5 | LLM and tool calls inspectable (tokens, cost, latency, errors) | ✅ | Plan Step 7, `services/step_recorder.py` → `agent_steps`, `GET /api/v1/investigations/{id}/steps`. Used by ingestion summaries and investigations |
+| NFR-5 | LLM and tool calls inspectable (tokens, cost, latency, errors) | ✅ | Plan Step 7, `services/step_recorder.py` → `agent_steps`, `GET /api/v1/investigations/{id}/steps`. Used by ingestion summaries, investigations and remediations |
 | NFR-6 | LLM provider abstraction | ✅ | `core/llm.py` `get_llm()` (Sarvam, OpenAI) and `compute_cost()`. Used by summaries and investigations. Sarvam tool calling, structured output and token usage verified live on 2026-12-11 (`tests/test_llm.py --live`) |
 
 ## Evaluation and metrics

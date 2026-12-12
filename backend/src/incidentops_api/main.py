@@ -22,6 +22,9 @@ from incidentops_api.db.session import SessionLocal, engine
 from incidentops_api.services.investigation_service import (
     fail_interrupted_investigations,
 )
+from incidentops_api.services.remediation_service import (
+    fail_interrupted_remediations,
+)
 
 settings = get_settings()
 configure_logging(settings.log_level)
@@ -37,20 +40,22 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
 
     A failed connection does not stop startup: the API serves without graph
     features until a later ``try_connect`` (from ``/health``, ingestion or an
-    investigation) succeeds. Investigations that a previous process left
-    ``running`` are marked failed.
+    investigation) succeeds. Investigations and remediations that a previous
+    process left ``running`` are marked failed.
     """
     logger.info("IncidentOps API starting")
 
     try:
-        interrupted = await run_in_threadpool(
-            fail_interrupted_investigations, SessionLocal
-        )
-        if interrupted:
-            logger.warning("Marked %d interrupted investigation(s) failed", interrupted)
+        for kind, fail_interrupted in (
+            ("investigation", fail_interrupted_investigations),
+            ("remediation", fail_interrupted_remediations),
+        ):
+            interrupted = await run_in_threadpool(fail_interrupted, SessionLocal)
+            if interrupted:
+                logger.warning("Marked %d interrupted %s(s) failed", interrupted, kind)
     except SQLAlchemyError:
         # Start anyway, so that /health can report the database as down.
-        logger.exception("Could not check for interrupted investigations")
+        logger.exception("Could not check for interrupted runs")
 
     # Neo4j is optional: intake and investigations work without it,
     # and /health reports the graph as unavailable.

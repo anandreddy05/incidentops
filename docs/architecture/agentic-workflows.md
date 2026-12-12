@@ -41,7 +41,7 @@ If Sarvam later fails these checks, switch through `LLM_PROVIDER` (OpenAI is alr
 
 Keep all model access behind `get_llm()` (or its successor) so the provider can be replaced.
 
-## MVP design (decided 2026-12-11; ✅ [investigation agent](#investigation-agent) and [observability](#observability), 📋 the rest)
+## MVP design (decided 2026-12-11; ✅ [investigation agent](#investigation-agent), [coding agent](#coding-agent) and [observability](#observability), 📋 the rest)
 
 Built in [plan.md](../../plan.md) Steps 7–16. Record any change to these decisions here.
 
@@ -55,7 +55,7 @@ flowchart TD
     G -->|no| N[status: needs_review<br/>report with suggested actions]
     G -->|yes, status: completed| C[Coding agent]
     C --> V[run_tests in clone]
-    V -->|fail, attempts ≤ 2| C
+    V -->|fail, ≤ 2 retries| C
     V --> H[interrupt: human review]
     H -->|reject + comment, rounds ≤ 2| C
     H -->|approve| P[push branch + open PR]
@@ -123,23 +123,60 @@ An unknown symbol ID is an error, not an empty result. A list tool without resul
 - `null` means no data; an unreachable Prometheus or an unknown job is an error that says it proves nothing about the service.
 - Limits: p95 is capped by the lab's largest histogram bucket (10 s), and requests still hanging are not counted. All metrics are for the whole service, not per route.
 
-**Confidence gate.** ✅ Step 9. `investigation_service.passes_remediation_gate`: only `category == code`, `confidence ≥ REMEDIATION_MIN_CONFIDENCE` (default 0.7) and `stop_reason == finished` may continue to the coding agent; the run then ends as `completed`. Every other report ends as `needs_review`, including infrastructure and configuration ones, where a human has to act; a human can still start remediation manually. `stop_reason` counts because in Step 8's check a run cut off by its budget blamed the wrong function with confidence 0.7. Step 12 must call this function rather than trust `completed`, because runs from before Step 9 are `completed` without having passed it.
+**Confidence gate.** ✅ Step 9. `investigation_service.passes_remediation_gate`: only `category == code`, `confidence ≥ REMEDIATION_MIN_CONFIDENCE` (default 0.7) and `stop_reason == finished` may continue to the coding agent; the run then ends as `completed`. Every other report ends as `needs_review`, including infrastructure and configuration ones, where a human has to act; a human can still start remediation of a `code` report manually. `stop_reason` counts because in Step 8's check a run cut off by its budget blamed the wrong function with confidence 0.7. The [coding agent](#coding-agent) is started through this function, not by the status `completed`, because runs from before Step 9 are `completed` without having passed it.
 
-### Coding agent (MVP design)
+### Coding agent
 
-**Workspace.** `git clone` of the lab into `WORKSPACE_DIR/<remediation-id>`, on a new branch `incidentops/fix-<short-id>`. The developer's local lab checkout is never touched.
+✅ Implemented in plan Step 12, up to the stored diff. `services/remediation_service.py` runs it as a background task: `running` → `awaiting_review` or `failed`. Nothing is committed or pushed; that follows approval in Step 13.
 
-**Tools.** `get_symbol_overview`, `read_symbol_source`, `read_file`, `write_file`, `run_tests`. There is no shell tool.
+```mermaid
+flowchart LR
+    START((start)) --> agent[agent<br/>LLM with tools]
+    agent -->|tool calls| tools[tools<br/>one after the other]
+    tools -->|tests passed or<br/>3 runs used| END((end))
+    tools --> agent
+    agent -->|no tool calls,<br/>budget or step limit| validate[validate<br/>runs the tests]
+    validate -->|not passed, limits left| agent
+    validate --> END
+```
+
+**Start.** Automatically after an investigation whose report passes `passes_remediation_gate`, or by a human through `POST /investigations/{id}/remediations` for any `code` report. Other categories are refused: there is no code to fix. An investigation has at most one remediation that is not `failed`, enforced by a partial unique index. The agent is off unless `WORKSPACE_DIR` and `LAB_TEST_DATABASE_URL` are configured.
+
+**Workspace.** `services/workspace.py` `Workspace`: `git clone --no-hardlinks` of the lab checkout's last commit into `WORKSPACE_DIR/<remediation-id>`, on a new branch `incidentops/fix-<short-id>`, then `uv sync --frozen` into the clone's own `.venv`. The clone's `origin` (the local checkout) is removed, so nothing can be pushed to it. The checkout is only read, also by git (`--no-optional-locks`). If the function to change is in a file with uncommitted changes, the run fails with that message, because the clone would hold other code than the investigated one. Workspaces are kept, Step 13 pushes from them; delete old ones by hand.
+
+**Input.** The incident and its events, the report (root cause, function to change, evidence, suggested actions) and the list of existing test files.
+
+**Tools** (`tools/remediation_tools.py`). There is no shell tool.
+
+| Tool | Does |
+|---|---|
+| `get_symbol_overview(symbol_id)` | Overview from the graph, as of the last ingestion |
+| `read_symbol_source(symbol_id)` | Current source from the workspace, found by name, because edits move the graph's line numbers |
+| `read_file(path)` | A whole file, up to 40,000 characters |
+| `write_file(path, content)` | Creates or replaces a whole Python file |
+| `run_tests()` | Runs the whole suite; returns counts and the end of pytest's output |
 
 **Guardrails, enforced in the service layer:**
 
-- Every path is resolved and must stay inside the workspace.
-- At most `REMEDIATION_MAX_FILES` (default 5) files changed.
-- Existing test files cannot be edited or deleted; new test files are allowed. Every fix must add a regression test.
-- `run_tests` runs one fixed command (the lab's pytest) with a timeout. The lab tests need the lab's test Postgres (host port 5434).
-- Step limit and token budget, as in the investigation agent.
+- Paths are checked part by part (no `..`, hidden names, drive letters or streams) and resolved, so links and Windows letter case do not get around the rules.
+- Only `.py` files can be written: no build, CI or settings files. An existing file must have been read completely before it is replaced, and content that does not parse is refused.
+- At most `REMEDIATION_MAX_FILES` (default 5) files.
+- Existing test files, including `conftest.py`, cannot be changed. New files in the tests must be named `test_*.py`.
+- `run_tests` refuses to run before there are both a fix and a new test file. At most 3 runs; without a change since the last run its result is returned again.
+- The tests passed only if pytest succeeds **and** every new test file has a test that ran and passed, read from pytest's JUnit report. A skipped or never collected regression test does not count.
+- Git is asked which files changed. Anything not written through `write_file`, for example by a test, fails the run.
+- `REMEDIATION_TEST_TIMEOUT_SECONDS` (300) per test run, after which the whole process tree is killed; `REMEDIATION_TOKEN_BUDGET` (250,000, checked like the investigation budget); 30 LLM calls; one hour in all.
+- The test database must have `test` in its name, because the lab's suite deletes its data. Test runs of all remediations take turns on it.
 
-**Loop.** Write fix + regression test → `run_tests` → on failure, retry with the output, at most 2 attempts → produce `git diff` and the test summary → pause for review.
+**No sandbox.** `run_tests` executes code the model wrote, with the rights of the API process: it can reach the network and read or change files outside the workspace. The commands get a minimal environment without IncidentOps' keys and database URL, but a test could still read them from `.env`. Acceptable for a local demo on an own repository; run the tests in a container before using this on anything else.
+
+**Result.** `remediations` stores the diff against `base_commit`, the last test results, the number of test runs and the usage. A failed run keeps the diff and results it got to. The backend runs the tests itself if the model stops without a passing run, so the status never rests on the model's word. That the regression test fails without the fix is asked for in the prompt but not checked.
+
+**Decisions from the live runs:**
+
+- *Blank lines.* Sarvam drops blank lines when it repeats a file, which turned a one-line fix into a diff of the whole file. `keep_blank_lines` restores them around unchanged lines. The diffs after that contained only the fix.
+- *Token budget.* Every call sends the files read so far again (10,000 to 20,000 tokens per call on the lab). One run used up 150,000 tokens before its third test run; the one that needed all three used 197,688. Hence 250,000.
+- *Tools run one after the other*, unlike in the investigation agent: a test run must see the files written before it in the same reply.
 
 ### Human approval
 
@@ -157,7 +194,7 @@ recorder = StepRecorder(session_factory, RUN_INVESTIGATION, investigation_id)
 await graph.ainvoke(state, config={"callbacks": [recorder]})
 ```
 
-- **Used by:** ingestion summaries (`run_type` `summary`, run ID = ingestion ID). Also by the investigation agent; remediation attaches it in Step 12. `run_usage` sums a run's tokens and cost. `GET /api/v1/investigations/{id}/steps` returns an investigation's trace.
+- **Used by:** ingestion summaries (`run_type` `summary`, run ID = ingestion ID). Also by the investigation agent and the coding agent (`run_type` `remediation`). `run_usage` sums a run's tokens and cost. `GET /api/v1/investigations/{id}/steps` and `GET /api/v1/remediations/{id}/steps` return the traces.
 - **When:** each row is committed as its call ends, so a running trace can be polled. `seq` is the order in which calls started; a recorder on a resumed run continues the numbering. A call cut off by a process crash leaves only a gap.
 - **Never breaks the run:** a step that cannot be stored is logged and dropped. The token budget therefore counts usage from the graph state, not from these rows.
 - **Truncation:** input and output are cut to 4,000 characters in the middle, keeping the system prompt and the newest messages.
@@ -168,4 +205,4 @@ The evals (Step 10) read tokens and tool calls from these rows; aggregates will 
 ### Open items to verify early
 
 - ~~Sarvam support for `bind_tools`, structured output and `usage_metadata`~~ ✅ verified 2026-12-11 (see above).
-- Whether the lab test suite runs reliably from a fresh clone against the lab test database (Step 12).
+- ~~Whether the lab test suite runs reliably from a fresh clone~~ ✅ 2026-12-12 (Step 12): 48 tests pass after `uv sync --frozen` in 22 to 28 s on Windows.

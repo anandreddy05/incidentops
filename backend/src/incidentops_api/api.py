@@ -1,5 +1,5 @@
 """HTTP API under ``/api/v1``: incidents, telemetry intake, investigations,
-metrics and repository ingestion.
+remediations, metrics and repository ingestion.
 
 Handlers are synchronous, so FastAPI runs them in its thread pool, except
 ``ingest_repository`` and ``list_investigation_snippets``, which need the async
@@ -23,6 +23,7 @@ from incidentops_api.models import (
     AgentStep,
     Incident,
     Investigation,
+    Remediation,
     RepositoryIngestion,
     TelemetryEvent,
 )
@@ -42,6 +43,7 @@ from incidentops_api.schemas.investigation import (
     StoredReport,
 )
 from incidentops_api.schemas.metrics import MetricsSummaryResponse
+from incidentops_api.schemas.remediation import RemediationResponse
 from incidentops_api.schemas.repository import RepositoryIngestionResponse
 from incidentops_api.services.ingestion_service import (
     repository_name,
@@ -53,7 +55,18 @@ from incidentops_api.services.investigation_service import (
     read_report_snippets,
     run_investigation,
 )
-from incidentops_api.services.step_recorder import RUN_INVESTIGATION, list_steps
+from incidentops_api.services.remediation_service import (
+    create_remediation,
+    list_remediations,
+    remediate_if_confident,
+    remediation_config,
+    run_remediation,
+)
+from incidentops_api.services.step_recorder import (
+    RUN_INVESTIGATION,
+    RUN_REMEDIATION,
+    list_steps,
+)
 from incidentops_api.services.telemetry_service import (
     compute_fingerprint,
     normalize_event_attributes,
@@ -382,6 +395,8 @@ def start_investigation(
 
     Responds ``202`` with the ``running`` investigation; poll
     ``GET /investigations/{id}`` for the report and ``/steps`` for progress.
+    A report that passes the confidence gate also starts the coding agent, if
+    remediation is configured; see ``GET /investigations/{id}/remediations``.
     ``404`` if the investigation does not exist, ``409`` if it is not
     ``pending``, ``503`` if no LLM is configured (it then stays ``pending``).
     """
@@ -406,7 +421,9 @@ def start_investigation(
             detail=str(exc),
         ) from exc
 
+    # Background tasks run one after the other.
     background_tasks.add_task(run_investigation, investigation_id, session_factory)
+    background_tasks.add_task(remediate_if_confident, investigation_id, session_factory)
 
     return investigation
 
@@ -467,6 +484,112 @@ async def list_investigation_snippets(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=str(exc),
         ) from exc
+
+
+@router.post(
+    "/investigations/{investigation_id}/remediations",
+    response_model=RemediationResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def start_remediation(
+    investigation_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
+    db: Annotated[Session, Depends(get_db)],
+    session_factory: Annotated[sessionmaker[Session], Depends(get_session_factory)],
+) -> Remediation:
+    """Start the coding agent on a code defect, in the background.
+
+    For reports that did not pass the confidence gate, or to try again after a
+    failure. Responds ``202`` with the ``running`` remediation; poll
+    ``GET /remediations/{id}``. ``404`` if the investigation does not exist,
+    ``409`` if it has no code report or already has a remediation that is
+    running or awaits review, ``503`` if the LLM, the workspace directory or
+    the test database is not configured.
+    """
+    try:
+        get_llm()
+        remediation_config()
+    except (ValueError, ImportError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Remediation is not available: {exc}",
+        ) from exc
+
+    try:
+        remediation = create_remediation(db, investigation_id)
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+
+    background_tasks.add_task(run_remediation, remediation.id, session_factory)
+
+    return remediation
+
+
+@router.get(
+    "/investigations/{investigation_id}/remediations",
+    response_model=list[RemediationResponse],
+)
+def list_investigation_remediations(
+    investigation_id: uuid.UUID,
+    db: Annotated[Session, Depends(get_db)],
+) -> list[Remediation]:
+    """List an investigation's remediations, newest first; ``404`` if the
+    investigation does not exist.
+    """
+    if db.get(Investigation, investigation_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Investigation not found",
+        )
+
+    return list_remediations(db, investigation_id)
+
+
+@router.get("/remediations/{remediation_id}", response_model=RemediationResponse)
+def get_remediation(
+    remediation_id: uuid.UUID,
+    db: Annotated[Session, Depends(get_db)],
+) -> Remediation:
+    """Return a remediation's status, diff and test results; ``404`` if it does
+    not exist.
+    """
+    remediation = db.get(Remediation, remediation_id)
+
+    if remediation is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Remediation not found",
+        )
+
+    return remediation
+
+
+@router.get(
+    "/remediations/{remediation_id}/steps",
+    response_model=list[AgentStepResponse],
+)
+def list_remediation_steps(
+    remediation_id: uuid.UUID,
+    db: Annotated[Session, Depends(get_db)],
+) -> list[AgentStep]:
+    """Trace of a remediation: its LLM and tool calls, in the order they
+    started; ``404`` if the remediation does not exist.
+    """
+    if db.get(Remediation, remediation_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Remediation not found",
+        )
+
+    return list_steps(db, RUN_REMEDIATION, remediation_id)
 
 
 @router.get("/metrics/summary", response_model=MetricsSummaryResponse)

@@ -45,5 +45,6 @@ pythonpath = ["."]
 norecursedirs = ["fixtures", ".*", "__pycache__"]
 markers = [
     "neo4j: needs a running Neo4j (uses the real connection instead of the unavailable stub)",
+    "real_test_run: the coding agent's test runs start pytest in a subprocess instead of a fast fake",
     "live: calls the live LLM provider and costs money; skipped unless pytest runs with --live",
 ]

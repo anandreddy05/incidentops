@@ -154,7 +154,7 @@ async def read_report_snippets(report: StoredReport) -> list[CodeSnippet]:
     symbol_ids = _cited_symbols(report)
     if not symbol_ids:
         return []
-    graph = await _graph_queries()
+    graph = await graph_queries()
     if graph is None:
         raise GraphUnavailableError("The knowledge graph is unavailable")
 
@@ -211,7 +211,7 @@ def _finish(
         db.commit()
 
 
-async def _graph_queries() -> GraphQueryService | None:
+async def graph_queries() -> GraphQueryService | None:
     """Query service of the target repository, or ``None`` without Neo4j."""
     repository_path = get_settings().evidence_repo_path
     if repository_path is None or not await neo4j_connection.try_connect():
@@ -240,7 +240,7 @@ async def _investigate(
     context = InvestigationContext(
         session_factory,
         incident_id,
-        await _graph_queries(),
+        await graph_queries(),
         setup.metrics or _metrics(),
     )
     agent = build_investigation_graph(setup.build_tools(context), setup.system_prompt)

@@ -7,12 +7,15 @@ Python 3.13 package `incidentops_api` under `backend/src/` (src layout, built wi
 ```text
 backend/src/incidentops_api/
 ├── main.py            # FastAPI app, lifespan (Neo4j connect/close), /health
-├── api.py             # APIRouter prefix /api/v1: incidents, events, investigations, metrics, repository ingestion
+├── api.py             # APIRouter prefix /api/v1: incidents, events, investigations, remediations, metrics, repository ingestion
 ├── models.py          # SQLAlchemy ORM models (see data-model.md)
-├── schemas/           # Pydantic v2 request/response models: incident, event, investigation, metrics, repository
+├── schemas/           # Pydantic v2 request/response models: incident, event, investigation, remediation, metrics, repository
 ├── services/
 │   ├── investigation_service.py  # background agent run: claim, run, store report
 │   ├── investigation_context.py  # what the agent may read; caps, evidence check
+│   ├── remediation_service.py    # background coding agent run: gate, create, run, store diff
+│   ├── remediation_context.py    # what the coding agent can do; number of test runs
+│   ├── workspace.py              # its clone: file rules, test runs, diff
 │   ├── metrics_service.py        # Prometheus metrics of the target service
 │   ├── telemetry_service.py      # stack-frame normalization, incident fingerprint
 │   ├── usage_service.py          # outcomes, tokens, cost and latency of all investigations
@@ -27,7 +30,7 @@ backend/src/incidentops_api/
 │   └── llm.py         # get_llm(): Sarvam / OpenAI chat models
 ├── code_intelligence/ # Tree-sitter analysis (see code-intelligence.md); used by ingestion
 ├── graph/             # Neo4j knowledge graph: builder, writer, queries (see knowledge-graph.md)
-├── agents/            # LangGraph investigation agent (see agentic-workflows.md)
+├── agents/            # LangGraph investigation and coding agents (see agentic-workflows.md)
 └── tools/             # LangChain tools for agents
 ```
 
@@ -48,9 +51,13 @@ All under `/api/v1` except health. Defined in `api.py` and `main.py`.
 | POST | `/incidents/{incident_id}/investigations` | Create a `pending` investigation |
 | GET | `/incidents/{incident_id}/investigations` | List investigations |
 | GET | `/investigations/{investigation_id}` | Status, report (category, root cause, function to change, confidence, evidence, suggested actions), error, tokens, cost, latency. 404 if unknown |
-| POST | `/investigations/{investigation_id}/run` | 202: start the investigation agent in the background. 404 if unknown, 409 if not `pending`, 503 if no LLM is configured (the investigation stays `pending`) |
+| POST | `/investigations/{investigation_id}/run` | 202: start the investigation agent in the background, and after it the coding agent if the report passes the confidence gate and remediation is configured. 404 if unknown, 409 if not `pending`, 503 if no LLM is configured (the investigation stays `pending`) |
 | GET | `/investigations/{investigation_id}/steps` | Trace: LLM and tool calls in start order, with tokens, cost, latency and error. 404 if unknown |
 | GET | `/investigations/{investigation_id}/snippets` | Source of the report's function to change and verified code evidence, read from the checkout as it is now. Takes no path or symbol parameter. Symbols that are gone are left out. 404 if unknown, 503 if code has to be read and Neo4j is unavailable |
+| POST | `/investigations/{investigation_id}/remediations` | 202: start the coding agent on a `code` report, also one below the confidence gate. 404 if unknown, 409 without a `code` report or if a remediation is running or awaits review, 503 if the LLM, `WORKSPACE_DIR` or `LAB_TEST_DATABASE_URL` is not configured |
+| GET | `/investigations/{investigation_id}/remediations` | List remediations, newest first. 404 if unknown |
+| GET | `/remediations/{remediation_id}` | Status, branch, base commit, diff, test results, attempts, error, tokens, cost, latency. 404 if unknown |
+| GET | `/remediations/{remediation_id}/steps` | Coding agent trace. 404 if unknown |
 | GET | `/metrics/summary` | Investigations by status and category; tokens, cost and latency (p50, p95) of the agent runs that ended. Cost is `null` when no run was priced |
 | POST | `/repositories/ingest` | 202: analyze the target repository (`EVIDENCE_REPO_PATH`, never a request parameter) and replace its Neo4j subgraph in the background. 503 if the path is not configured or Neo4j is unavailable |
 | GET | `/repositories/ingestions/{ingestion_id}` | Ingestion status (`pending`/`running`/`completed`/`failed`), `commit_sha`, `stats` (counts read back from Neo4j, the builder's `expected` counts, and `summaries`: counts, LLM calls, tokens, cost), `error` |
@@ -102,6 +109,10 @@ Plan Steps 8 and 9 (`services/investigation_service.py`). The endpoint claims th
 
 At startup, `fail_interrupted_investigations` marks investigations left `running` as `failed` with `interrupted`. This assumes one API process per database: a second one started against the same database would fail the first one's runs. If PostgreSQL is down at startup, the check is skipped and logged.
 
+### Remediation run
+
+Plan Step 12 (`services/remediation_service.py`). `run_remediation` runs as a background task, started by the endpoint or by `remediate_if_confident`, which follows every investigation run. It clones the target repository and installs its dependencies, runs the coding agent with a `StepRecorder` and stores the diff and test results ([agentic-workflows.md](agentic-workflows.md#coding-agent)). Like an investigation it never raises, and `fail_interrupted_remediations` marks runs cut off by a restart as `failed` with `interrupted`.
+
 ### Repository ingestion
 
 Plan Step 5 (`services/ingestion_service.py`). The endpoint creates a `repository_ingestions` row (`pending`) and schedules `run_ingestion` as a FastAPI background task, which: marks the row `running` → runs `git rev-parse HEAD` and `RepositoryAnalyzer.analyze` in the threadpool (read-only; about 45 s on `incidentops-lab`, mostly the scanner, B11) → `build_graph` → `summarize_graph` (docstring, cached or new LLM summary per node; [knowledge-graph.md](knowledge-graph.md#summaries-step-6)) → `writer.write_graph` (replaces the subgraph in one Neo4j transaction) → stores the counts and `completed`. Any exception sets `failed` with the error text; the task never raises. Database writes use a fresh session from `get_session_factory` (the request session is closed by then). The repository ID is the checkout's directory name (`incidentops-lab`). There is no guard against two concurrent runs: each run's write transaction replaces the whole subgraph and the ID constraints reject interleaved duplicates, so the graph stays consistent and the losing run is recorded as `failed`.
@@ -126,9 +137,6 @@ Decided 2026-12-11 for [plan.md](../../plan.md). 📋 Not implemented.
 
 | Method | Path | Step | Purpose |
 |---|---|---|---|
-| POST | `/investigations/{id}/remediations` | 12 | Start the coding agent (automatic when the confidence gate passes) |
-| GET | `/remediations/{id}` | 12 | Diff, test results, status, PR URL |
-| GET | `/remediations/{id}/steps` | 12 | Coding agent trace |
 | POST | `/remediations/{id}/approve` | 13 | Record approval, resume, push branch and open PR |
 | POST | `/remediations/{id}/reject` | 13 | Record rejection with comment, resume to revise |
 
@@ -141,15 +149,15 @@ Decided 2026-12-11 for [plan.md](../../plan.md). 📋 Not implemented.
 | `INVESTIGATION_TOKEN_BUDGET` (default 60,000), `INVESTIGATION_MAX_OUTPUT_TOKENS` (8,192 per call, including reasoning), `INVESTIGATION_REASONING_EFFORT` (`low`, Sarvam only) | 8 ✅ | Limits of the investigation agent |
 | `PROMETHEUS_URL` (default `http://localhost:9090`, empty = off), `PROMETHEUS_JOB` (`incidentops-lab-api`, the scrape job in the lab's `prometheus.yml`) | 9 ✅ | Metrics for the investigation agent |
 | `REMEDIATION_MIN_CONFIDENCE` (default 0.7) | 9 ✅ | Confidence gate |
-| `WORKSPACE_DIR` | 12 | Where remediation clones live (outside both repositories) |
-| `REMEDIATION_MAX_FILES`, `REMEDIATION_TOKEN_BUDGET` | 12 | Coding agent limits |
+| `WORKSPACE_DIR`, `LAB_TEST_DATABASE_URL` | 12 ✅ | Where remediation clones live (outside both repositories), and the database of the lab's tests. No default; the coding agent is off until both are set |
+| `REMEDIATION_MAX_FILES` (default 5), `REMEDIATION_TOKEN_BUDGET` (250,000), `REMEDIATION_MAX_OUTPUT_TOKENS` (16,384), `REMEDIATION_REASONING_EFFORT` (`low`), `REMEDIATION_TEST_TIMEOUT_SECONDS` (300) | 12 ✅ | Coding agent limits |
 | `GITHUB_TOKEN`, `LAB_REPO` | 13 | Push and open PRs (`owner/name`) |
 
 `EVIDENCE_REPO_PATH` stays the path of the target repository for analysis.
 
 ### Background execution
 
-Investigations, ingestion and remediations run as in-process background tasks (no queue system). Ingestion does this since Step 5, investigations since Step 8. On startup, investigations left in `running` are marked `failed` with `interrupted`; ingestions are not yet, so one interrupted by a restart stays `running`. Paused remediations are resumed from the LangGraph checkpoint. Neo4j becomes optional at startup (plan Step 0): intake works without it, and `/health` reports it as degraded.
+Investigations, ingestion and remediations run as in-process background tasks (no queue system). Ingestion does this since Step 5, investigations since Step 8. Remediations do since Step 12. On startup, investigations and remediations left in `running` are marked `failed` with `interrupted`; ingestions are not yet, so one interrupted by a restart stays `running`. Paused remediations are resumed from the LangGraph checkpoint. Neo4j becomes optional at startup (plan Step 0): intake works without it, and `/health` reports it as degraded.
 
 ## Known backend issues
 

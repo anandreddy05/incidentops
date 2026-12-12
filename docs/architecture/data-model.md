@@ -1,6 +1,6 @@
 # Data Model (PostgreSQL)
 
-**Responsibility (intended, per README):** incidents, telemetry, investigations, evidence, execution history, approvals, remediation records, audit data. **Current:** the first three, plus repository ingestion runs, the code-summary cache and the agent execution trace. Graph data belongs in Neo4j ([knowledge-graph.md](knowledge-graph.md)).
+**Responsibility (intended, per README):** incidents, telemetry, investigations, evidence, execution history, approvals, remediation records, audit data. **Current:** the first three and remediations, plus repository ingestion runs, the code-summary cache and the agent execution trace. Graph data belongs in Neo4j ([knowledge-graph.md](knowledge-graph.md)).
 
 ORM: SQLAlchemy 2.0 declarative (`Mapped`/`mapped_column`) in `backend/src/incidentops_api/models.py`; base in `db/base.py`. Sync engine (`psycopg` 3) in `db/session.py`.
 
@@ -10,9 +10,29 @@ ORM: SQLAlchemy 2.0 declarative (`Mapped`/`mapped_column`) in `backend/src/incid
 erDiagram
     incidents ||--o{ telemetry_events : "incident_id (SET NULL)"
     incidents ||--o{ investigations : "incident_id (CASCADE)"
+    investigations ||--o{ remediations : "investigation_id (CASCADE)"
+    remediations {
+        uuid id PK
+        uuid investigation_id FK "indexed; unique unless failed"
+        string status "20, default running"
+        string branch "100"
+        text workspace_path
+        string base_commit "64, nullable"
+        text diff "nullable"
+        json test_results "nullable"
+        int attempts "default 0"
+        text pr_url "nullable"
+        text error "nullable"
+        int tokens_total "nullable"
+        float cost_total "nullable"
+        int latency_ms "nullable"
+        timestamptz completed_at
+        timestamptz created_at
+        timestamptz updated_at
+    }
     agent_steps {
         uuid id PK
-        string run_type "20: investigation, summary"
+        string run_type "20: investigation, remediation, summary"
         uuid run_id "no FK"
         int seq "unique with run_type, run_id"
         string kind "10: llm, tool"
@@ -105,6 +125,9 @@ erDiagram
 | `investigations.category` | `code`, `infrastructure`, `configuration`, `unknown` |
 | `investigations.report` | `function_to_change` (`file`, `function`, `symbol_id`, `verified`; only for category `code`, missing before 2026-12-12), `evidence[]` (`kind` `code`/`event`/`metric`, `note`, `symbol_id`, `file`, `line`, `event_id`, `metric`, `verified`, `value`), `suggested_actions[]`, `stop_reason` (`finished`, `token_budget`, `step_limit`) |
 | `investigations.error` | `<exception type>: <message>`, or `interrupted` after a restart |
+| `remediations.status` | `running`, `awaiting_review` (a diff whose tests passed), `failed` |
+| `remediations.test_results` | Last test run: `passed`, `problem`, `timed_out`, `exit_code`, `tests`, `failures`, `errors`, `skipped`, `regression_tests[]`, `output` (its end), `duration_ms` |
+| `remediations.error` | Which limit was reached, `<exception type>: <message>`, or `interrupted` after a restart |
 | `investigations.findings[]` | Only on rows from before the agent (Step 8). Objects with `type` (`missing_telemetry`, `event_summary`, `http_5xx`, `source_code_evidence`), `description`, `evidence_event_ids`, optional `evidence` |
 | `repository_ingestions.status` | `pending`, `running`, `completed`, `failed` |
 | `repository_ingestions.stats` | Counts read back from Neo4j (`repositories`, `files`, `classes`, `functions`, `contains`, `defines`, `imports`, `calls`), `shadowed_definitions`, and `expected` (the builder's counts) |
@@ -112,7 +135,7 @@ erDiagram
 
 `code_summaries` (plan Step 6) caches LLM summaries of functions, classes and modules, keyed by `(kind, source_hash)`: the symbol's `source_hash` or, for modules, the SHA-256 of the file. Re-ingestion rewrites the Neo4j subgraph, so summaries are restored from here and an unchanged symbol never costs a second LLM call. Not tied to a repository (identical code shares a summary). Only LLM summaries are stored, with the model, tokens, cost and latency of the call that made them; docstring summaries are derived on every ingestion. Per-run totals are in `repository_ingestions.stats.summaries`.
 
-`agent_steps` (plan Step 7) is the trace of every LLM and tool call, written by `StepRecorder` ([agentic-workflows.md](agentic-workflows.md#observability)). `run_id` is an `investigations.id` (`run_type` `investigation`) or a `repository_ingestions.id` (`summary`); it has no foreign key because the target depends on `run_type`, so steps outlive a deleted run. `seq` is the order in which calls started and can have gaps. Token and cost columns are `NULL` for tool calls and when the provider reported no usage, which is different from 0. `created_at` is when the call ended.
+`agent_steps` (plan Step 7) is the trace of every LLM and tool call, written by `StepRecorder` ([agentic-workflows.md](agentic-workflows.md#observability)). `run_id` is an `investigations.id` (`run_type` `investigation`), a `remediations.id` (`remediation`) or a `repository_ingestions.id` (`summary`); it has no foreign key because the target depends on `run_type`, so steps outlive a deleted run. `seq` is the order in which calls started and can have gaps. Token and cost columns are `NULL` for tool calls and when the provider reported no usage, which is different from 0. `created_at` is when the call ended.
 
 ## Migrations
 
@@ -128,7 +151,8 @@ Alembic, `backend/migrations/`, linear history:
 | `95c56675de70` | create `repository_ingestions` (plan Step 5) |
 | `c2ca56f3650b` | create `code_summaries`, unique (`kind`, `source_hash`) (plan Step 6) |
 | `34e91f73b349` | create `agent_steps`, unique (`run_type`, `run_id`, `seq`) (plan Step 7) |
-| `68c2c1ba4cb5` (head) | `investigations`: add `category`, `confidence`, `report`, `error`, `tokens_total`, `cost_total`, `latency_ms`, `updated_at` (plan Step 8) |
+| `68c2c1ba4cb5` | `investigations`: add `category`, `confidence`, `report`, `error`, `tokens_total`, `cost_total`, `latency_ms`, `updated_at` (plan Step 8) |
+| `545df3a42b90` (head) | create `remediations`, with a unique index on `investigation_id` where `status <> 'failed'` (plan Step 12) |
 
 On 2026-12-10, the local database was at head and `alembic check` reported no drift. `migrations/env.py` takes the URL from `Settings.database_url` and uses `Base.metadata` for autogenerate. How to add migrations: [coding-conventions.md](../engineering/coding-conventions.md#adding-a-model-and-migration).
 
@@ -138,7 +162,7 @@ Decided 2026-12-11 for [plan.md](../../plan.md). 📋 Not implemented. Exact col
 
 | Change | Step | Purpose |
 |---|---|---|
-| `remediations`: `id`, `investigation_id`, `status` (`running`/`awaiting_review`/`revising`/`approved`/`rejected`/`pr_opened`/`failed`), `branch`, `workspace_path`, `diff`, `test_results` (JSON), `attempts`, `review_rounds`, `pr_url`, `error`, timestamps | 12 | Coding agent output and lifecycle |
+| `remediations`: more statuses (`revising`, `approved`, `rejected`, `pr_opened`) and `review_rounds`; `pr_url` exists and is filled | 13 | Review and pull request |
 | `approvals`: `id`, `remediation_id`, `decision` (`approve`/`reject`), `comment`, `actor`, `created_at` | 13 | Human decisions; the push service requires an `approve` row |
 | LangGraph checkpoint tables (created by the Postgres checkpointer) | 13 | Pause/resume across restarts |
 
@@ -154,6 +178,6 @@ Evidence stays inside `investigations.report` for the MVP and references graph n
 | Fingerprint falls back to raw `path` | Paths containing IDs would create one incident per ID |
 | Only 5xx events with integer `status_code` link to incidents | Other events are stored unattached |
 | `investigations` does not record what triggered a run | Incomplete audit trail (HITL-6) |
-| No tables for approvals, remediation | Planned above |
+| No table for approvals | Planned above |
 | No tables for repositories/revisions or a general audit log | Deferred; see [roadmap](../engineering/implementation-roadmap.md#deferred-work-post-mvp-backlog) |
 | API tests use SQLite, not PostgreSQL | JSON behaviour and migrations are not tested |

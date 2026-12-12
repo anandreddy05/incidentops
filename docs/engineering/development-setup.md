@@ -29,7 +29,8 @@ Copy `.env.example` to `.env` at the **repository root** (both Compose and `core
 | `SUMMARIES_ENABLED`, `SUMMARY_CONCURRENCY`, `SUMMARY_MAX_SOURCE_CHARS` | `ingestion_service`, `summary_service` | Optional; defaults `true`, 4, 4000 |
 | `INVESTIGATION_TOKEN_BUDGET`, `INVESTIGATION_MAX_OUTPUT_TOKENS`, `INVESTIGATION_REASONING_EFFORT` | investigation agent | Optional; defaults 60000, 8192, `low` |
 | `PROMETHEUS_URL`, `PROMETHEUS_JOB`, `REMEDIATION_MIN_CONFIDENCE` | investigation agent, confidence gate | Optional; defaults `http://localhost:9090`, `incidentops-lab-api`, 0.7. Prometheus scrapes the lab API on port 8001 |
-| *Planned:* Workspace and GitHub settings | MVP steps 1–13 | Listed in [backend.md](../architecture/backend.md#new-settings); add each to `.env.example` in the step that introduces it |
+| `WORKSPACE_DIR`, `LAB_TEST_DATABASE_URL`, `REMEDIATION_*` | coding agent | Optional; the agent is off without the first two. See [below](#coding-agent) |
+| *Planned:* GitHub settings | MVP step 13 | Listed in [backend.md](../architecture/backend.md#new-settings); add each to `.env.example` in the step that introduces it |
 
 ## Commands
 
@@ -83,6 +84,22 @@ Lab services used by the MVP: its Postgres on host port **5434** (needed by the 
 For unhandled exceptions the lab also sends `exception_type`, `exception_message` and `stack_frames` (`file`, `line`, `function`, absolute paths) — added in Step 4 with the owner's approval. Set `EVIDENCE_REPO_PATH` to the lab checkout so IncidentOps can map frames to repository-relative paths. Start the lab so that psycopg gets a selector event loop on Windows; with plain `uvicorn` every database request fails with `Psycopg cannot use the 'ProactorEventLoop'`. Planned lab change, made by its owner ([plan.md](../../plan.md)): a GitHub Actions workflow that runs the test suite on pull requests (Step 14).
 
 **IncidentOps analysis must never modify this repository or its local checkout.** The coding agent works in a separate clone under `WORKSPACE_DIR` and can push a branch only after human approval.
+
+## Coding agent
+
+Off by default. To switch it on, set in the root `.env` and restart the API:
+
+```bash
+WORKSPACE_DIR=D:/incidentops-workspaces     # outside both repositories; created if missing
+LAB_TEST_DATABASE_URL=postgresql+psycopg://incidentops:<lab password>@localhost:5434/incidentops_test
+```
+
+- The lab's Postgres must run (`docker compose up -d postgres` in the lab). The URL is the lab's own `TEST_DATABASE_URL`. **The lab's tests delete all data in that database**, so its name must contain `test`. Do not run the lab's tests by hand at the same time.
+- `git` and `uv` must be on the `PATH`. The first run may download packages.
+- From then on, every confident code report starts the agent and costs LLM tokens.
+- It fixes the last **commit** of the lab checkout. Commit a planted bug (on a local branch) and ingest the repository again before investigating it.
+- It runs tests that the model wrote, without a sandbox ([agentic-workflows.md](../architecture/agentic-workflows.md#coding-agent)).
+- Each clone has its own `.venv`. Old directories in `WORKSPACE_DIR` can be deleted.
 
 ## Pitfalls
 

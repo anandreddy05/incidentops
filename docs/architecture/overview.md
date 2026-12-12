@@ -81,14 +81,14 @@ flowchart TD
 
 | Component | Intended responsibility | Current state |
 |---|---|---|
-| FastAPI | All backend APIs | Incidents, events, investigations, `/health` |
-| PostgreSQL | Operational data, evidence, execution history, approvals, remediation, audit | Six tables; reports with evidence stored as JSON. No approvals or remediation |
+| FastAPI | All backend APIs | Incidents, events, investigations, remediations, metrics, ingestion, `/health` |
+| PostgreSQL | Operational data, evidence, execution history, approvals, remediation, audit | Seven tables; reports with evidence stored as JSON. No approvals |
 | Neo4j | Shared code/runtime knowledge graph, retrieval | Code graph written by ingestion, read by the investigation agent |
 | Tree-sitter | Deterministic structural analysis | Python parser + resolvers, persisted to Neo4j by ingestion |
-| LangGraph | Workflows, checkpoints, recovery | Investigation agent; no checkpointer |
-| Sarvam AI | Initial LLM | Used for code summaries and investigations |
+| LangGraph | Workflows, checkpoints, recovery | Investigation agent and coding agent; no checkpointer |
+| Sarvam AI | Initial LLM | Used for code summaries, investigations and fixes |
 | Next.js / React Flow | Dashboard | Incidents, investigations, traces and metrics ([frontend.md](frontend.md)); no React Flow |
-| Git integration, isolated validation runner | Patch generation and validation | Absent |
+| Git integration, isolated validation runner | Patch generation and validation | Fix and regression test in a separate clone, validated with the lab's tests, stored as a diff. No commit, push or PR |
 
 ## Key cross-cutting relationships
 

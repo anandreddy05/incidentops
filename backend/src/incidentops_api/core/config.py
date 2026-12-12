@@ -86,6 +86,20 @@ class Settings(BaseSettings):
     # remediation without a human looking at it first.
     remediation_min_confidence: float = Field(default=0.7, ge=0, le=1)
 
+    # Coding agent (plan Step 12). It is off until both are set: the directory
+    # for its clones, outside both repositories, and the lab's test database,
+    # whose data the lab's test suite deletes.
+    workspace_dir: Path | None = None
+    lab_test_database_url: SecretStr | None = None
+    remediation_max_files: int = Field(default=5, ge=2)
+    # Input plus output tokens of all LLM calls of one remediation. With 150,000
+    # a live run ended before its third test run.
+    remediation_token_budget: int = 250_000
+    # Output cap per LLM call. A call can contain a whole file.
+    remediation_max_output_tokens: int = 16_384
+    remediation_reasoning_effort: str = "low"
+    remediation_test_timeout_seconds: int = Field(default=300, gt=0)
+
     model_config = SettingsConfigDict(
         env_file=ENV_FILE,
         env_file_encoding="utf-8",

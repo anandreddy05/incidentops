@@ -27,12 +27,22 @@ def neo4j_unavailable(request, monkeypatch):
 def no_startup_cleanup(monkeypatch):
     """Starting the app in a test must not touch the configured database.
 
-    The lifespan marks interrupted investigations as failed through the real
+    The lifespan marks interrupted runs as failed through the real
     ``SessionLocal``, which dependency overrides do not replace.
     """
     # The package also exports a function named `main`.
     main = importlib.import_module("incidentops_api.main")
     monkeypatch.setattr(main, "fail_interrupted_investigations", lambda factory: 0)
+    monkeypatch.setattr(main, "fail_interrupted_remediations", lambda factory: 0)
+
+
+@pytest.fixture(autouse=True)
+def remediation_unconfigured(monkeypatch):
+    """No test starts the coding agent by accident (the root ``.env`` may
+    configure it); tests that need it set these themselves.
+    """
+    monkeypatch.setattr(get_settings(), "workspace_dir", None)
+    monkeypatch.setattr(get_settings(), "lab_test_database_url", None)
 
 
 @pytest.fixture(autouse=True)

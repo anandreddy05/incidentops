@@ -12,11 +12,13 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -209,6 +211,86 @@ class Investigation(Base):
     )
 
 
+class Remediation(Base):
+    """One run of the coding agent: a proposed fix for an investigation's defect.
+
+    ``running`` while the agent works in its own clone, then
+    ``awaiting_review`` with a diff whose tests passed, or ``failed`` with
+    ``error``; a failed run keeps the diff and test results it got to. Nothing
+    is committed or pushed. An investigation has at most one remediation that
+    is not failed. Deleted with its investigation (``ON DELETE CASCADE``); the
+    clone in ``workspace_path`` stays on disk.
+    """
+
+    __tablename__ = "remediations"
+    __table_args__ = (
+        # Two simultaneous requests must not both start an agent.
+        Index(
+            "uq_remediations_active",
+            "investigation_id",
+            unique=True,
+            postgresql_where=text("status <> 'failed'"),
+            sqlite_where=text("status <> 'failed'"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+    investigation_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("investigations.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    status: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default="running",
+        server_default="running",
+    )
+
+    branch: Mapped[str] = mapped_column(String(100), nullable=False)
+    workspace_path: Mapped[str] = mapped_column(Text, nullable=False)
+    # Commit of the target repository that the diff applies to.
+    base_commit: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    diff: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # ``TestResults`` of the last test run.
+    test_results: Mapped[dict | None] = mapped_column(
+        JSON(none_as_null=True), nullable=True
+    )
+    # Test runs, each on changed code.
+    attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    # Set when the pull request is opened (plan Step 13).
+    pr_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # Sums over the run's ``agent_steps``; latency is the whole run's duration.
+    tokens_total: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cost_total: Mapped[float | None] = mapped_column(Float, nullable=True)
+    latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
+
+
 class RepositoryIngestion(Base):
     """One run of repository analysis into the knowledge graph.
 
@@ -300,8 +382,8 @@ class AgentStep(Base):
 
     Written by :class:`~incidentops_api.services.step_recorder.StepRecorder`
     when the call ends. ``run_id`` is the ID of an investigation
-    (``run_type`` ``investigation``) or a repository ingestion (``summary``);
-    it is not a foreign key because the target table depends on ``run_type``,
+    (``run_type`` ``investigation``), a remediation (``remediation``) or a
+    repository ingestion (``summary``); it is not a foreign key because the target table depends on ``run_type``,
     so steps outlive a deleted run.
     """
 
