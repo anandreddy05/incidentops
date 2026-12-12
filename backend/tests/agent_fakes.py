@@ -52,7 +52,8 @@ def report_args(**changes):
     return {
         "category": "code",
         "root_cause": "checkout() in app/orders.py reads a misspelled attribute.",
-        "function_to_change": {"file": "app/orders.py", "function": "checkout"},
+        "file_to_change": "app/orders.py",
+        "function_to_change": "checkout",
         "confidence": 0.9,
         "evidence": [],
         "suggested_actions": ["Fix the attribute name."],

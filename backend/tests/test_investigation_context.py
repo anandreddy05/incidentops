@@ -5,14 +5,14 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from agent_fakes import CHECKOUT, FakeGraph, FakeMetrics
+from agent_fakes import CHECKOUT, FakeGraph, FakeMetrics, report_args
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from incidentops_api.db.base import Base
 from incidentops_api.models import Incident, TelemetryEvent
-from incidentops_api.schemas.investigation import FunctionToChange, ReportEvidence
+from incidentops_api.schemas.investigation import InvestigationReport, ReportEvidence
 from incidentops_api.services import investigation_context
 from incidentops_api.services.investigation_context import (
     MAX_EVENT_GROUPS,
@@ -230,27 +230,30 @@ def test_evidence_is_verified_and_completed(sessions):
 def test_function_to_change_is_looked_up(sessions):
     context = InvestigationContext(sessions, uuid.uuid4(), FakeGraph(CHECKOUT))
 
-    def check(file, function, graph_context=context):
-        reported = FunctionToChange(file=file, function=function)
-        return asyncio.run(graph_context.verify_function(reported))
+    def check(file, function, category="code", graph_context=context):
+        report = InvestigationReport(
+            **report_args(
+                category=category, file_to_change=file, function_to_change=function
+            )
+        )
+        return asyncio.run(graph_context.verify_function(report))
 
     found = check("app/orders.py", "checkout()")
     assert (found.verified, found.function) == (True, "checkout")
     assert found.symbol_id == "app.orders:checkout"
 
     # A wrong name is kept, so a human can still see what was meant.
-    for file, function in (
-        ("app/orders.py", "refund"),
-        ("app/x.py", "checkout"),
-        ("app/orders.py", None),
-    ):
+    for file, function in (("app/orders.py", "refund"), ("app/x.py", "checkout")):
         missing = check(file, function)
         assert (missing.file, missing.function) == (file, function)
         assert (missing.verified, missing.symbol_id) == (False, None)
-
     no_graph = InvestigationContext(sessions, uuid.uuid4(), None)
-    assert not check("app/orders.py", "checkout", no_graph).verified
-    assert asyncio.run(context.verify_function(None)) is None
+    assert not check("app/orders.py", "checkout", graph_context=no_graph).verified
+
+    # Left blank, the rest of the report is still worth keeping.
+    assert check("app/orders.py", "").function is None
+    assert check("", "") is None
+    assert check("app/orders.py", "checkout", category="infrastructure") is None
 
 
 def test_tools_cannot_choose_an_incident(sessions):

@@ -304,7 +304,8 @@ def test_run_scenario(agent, lab, scenario, tmp_path, monkeypatch):
         ai(calls=[("get_incident_events", {}), read]),
         ai("item.cost does not exist"),
         ai_report(
-            function_to_change={"file": "shop/orders.py", "function": "price"},
+            file_to_change="shop/orders.py",
+            function_to_change="price",
             evidence=[evidence],
         ),
     ]

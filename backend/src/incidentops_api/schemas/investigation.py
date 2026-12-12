@@ -2,9 +2,9 @@
 
 import uuid
 from datetime import datetime
-from typing import Literal, Self
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field
 
 InvestigationStatus = Literal[
     "pending",
@@ -51,22 +51,6 @@ class ReportEvidence(BaseModel):
     )
 
 
-class FunctionToChange(BaseModel):
-    """Where the code has to be fixed, as named by the agent.
-
-    Separate from the evidence, whose items often start with the place of the
-    crash. The field descriptions are part of the schema the LLM sees.
-    """
-
-    file: str = Field(description="The file path as returned by a tool")
-    function: str | None = Field(
-        description=(
-            "Name of the function, with its class for a method (Class.method); "
-            "null if the code to change is outside any function"
-        )
-    )
-
-
 class InvestigationReport(BaseModel):
     """Submit the final report of the incident investigation."""
 
@@ -80,14 +64,23 @@ class InvestigationReport(BaseModel):
             "function; otherwise name the component or setting that failed and how"
         ),
     )
-    function_to_change: FunctionToChange | None = Field(
-        default=None,
+    # Flat and required: the model left out an optional nested object even when
+    # told that it was missing.
+    file_to_change: str = Field(
         description=(
-            "Required for category code, otherwise null. The function whose "
-            "source contains the defect and has to be edited. This is not "
-            "always where the exception was raised: if that function only "
-            "received bad data, name the one that produced it"
-        ),
+            "For category code: path of the file that contains the defect, as "
+            "returned by a tool. Otherwise an empty string"
+        )
+    )
+    function_to_change: str = Field(
+        description=(
+            "For category code: name of the function whose source contains the "
+            "defect and has to be edited, with its class for a method "
+            "(Class.method). This is not always where the exception was raised: "
+            "if that function only received bad data, name the one that produced "
+            "it. Empty string for other categories, or if the code to change is "
+            "outside any function"
+        )
     )
     confidence: float = Field(
         ge=0,
@@ -101,15 +94,6 @@ class InvestigationReport(BaseModel):
             "operator should check or restore first, not code changes"
         )
     )
-
-    @model_validator(mode="after")
-    def _function_to_change_matches_category(self) -> Self:
-        """Code reports must name the function; for others there is none."""
-        if self.category != "code":
-            self.function_to_change = None
-        elif self.function_to_change is None:
-            raise ValueError("function_to_change is required for category code")
-        return self
 
 
 class StoredEvidence(ReportEvidence):
@@ -126,25 +110,28 @@ class StoredEvidence(ReportEvidence):
     value: bool | float | None = None
 
 
-class StoredFunctionToChange(FunctionToChange):
-    """The function to change after the backend looked it up.
+class FunctionToChange(BaseModel):
+    """Where the report says the code has to be fixed.
 
+    Separate from the evidence, which often starts with the place of the crash.
     ``verified`` means the knowledge graph has this function in this file;
     ``function`` is then its qualified name. It does not mean that the defect
-    really is there.
+    really is there. ``function`` is ``None`` if the agent named none.
     """
 
+    file: str
+    function: str | None
     symbol_id: str | None = None
     verified: bool
 
 
 class StoredReport(BaseModel):
     """The ``investigations.report`` JSON. Category, root cause and confidence
-    are columns of their own. ``function_to_change`` is set for category
-    ``code``; reports stored before the field existed do not have it.
+    are columns of their own. ``function_to_change`` is only set for
+    category ``code``, and missing in reports from before the field existed.
     """
 
-    function_to_change: StoredFunctionToChange | None = None
+    function_to_change: FunctionToChange | None = None
     evidence: list[StoredEvidence]
     suggested_actions: list[str]
     stop_reason: StopReason

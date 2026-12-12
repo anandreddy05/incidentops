@@ -22,9 +22,9 @@ from incidentops_api.graph.queries import Direction, GraphQueryService
 from incidentops_api.models import Incident, TelemetryEvent
 from incidentops_api.schemas.investigation import (
     FunctionToChange,
+    InvestigationReport,
     ReportEvidence,
     StoredEvidence,
-    StoredFunctionToChange,
 )
 from incidentops_api.services.evidence_service import search_source_code
 from incidentops_api.services.metrics_service import (
@@ -401,25 +401,27 @@ class InvestigationContext:
         return checked
 
     async def verify_function(
-        self, reported: FunctionToChange | None
-    ) -> StoredFunctionToChange | None:
-        """Look up the function the agent wants changed, and add its symbol ID.
+        self, report: InvestigationReport
+    ) -> FunctionToChange | None:
+        """Look up the function a code report wants changed, and add its symbol ID.
 
         Like :meth:`verify_evidence`, never raises for a wrong name or an
         unavailable graph: the function is kept and marked ``verified: False``.
+        ``None`` for other categories, or if the report names no file.
         """
-        if reported is None:
+        file = report.file_to_change.strip()
+        name = report.function_to_change.strip().removesuffix("()")
+        if report.category != "code" or not file:
             return None
         symbol = None
-        if reported.function:
-            name = reported.function.strip().removesuffix("()")
+        if name:
             try:
-                symbol = await self.graph.find_symbol_named(reported.file, name)
+                symbol = await self.graph.find_symbol_named(file, name)
             except (GraphUnavailableError, DriverError, Neo4jError) as exc:
                 logger.warning("Could not verify the function to change: %s", exc)
         if symbol is None:
-            return StoredFunctionToChange(**reported.model_dump(), verified=False)
-        return StoredFunctionToChange(
+            return FunctionToChange(file=file, function=name or None, verified=False)
+        return FunctionToChange(
             file=symbol["file"],
             function=symbol["qualified_name"],
             symbol_id=symbol["symbol_id"],
