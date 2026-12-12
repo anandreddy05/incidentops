@@ -53,6 +53,18 @@ def get_llm():
     raise ValueError(f"Unsupported LLM provider: {provider}")
 
 
+def call_options(max_tokens: int, reasoning_effort: str) -> dict[str, Any]:
+    """Per-call options to bind to the model from :func:`get_llm`.
+
+    ``max_tokens`` caps the output, including reasoning. ``reasoning_effort`` is
+    sent to Sarvam only; empty means the provider default.
+    """
+    options: dict[str, Any] = {"max_tokens": max_tokens}
+    if reasoning_effort and get_settings().llm_provider.lower() == "sarvam":
+        options["reasoning_effort"] = reasoning_effort
+    return options
+
+
 def compute_cost(usage_metadata: Mapping[str, Any] | None) -> float:
     """Cost in USD of one LLM call, from its LangChain ``usage_metadata``.
 

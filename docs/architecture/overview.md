@@ -32,7 +32,7 @@ flowchart TD
 
 | Decision | Choice | Detail |
 |---|---|---|
-| How the agent picks code | Stack frames → graph nodes → neighbors (depth ≤ 2), tiered reading | [agentic-workflows.md](agentic-workflows.md#investigation-agent-mvp-design) |
+| How the agent picks code | Stack frames → graph nodes → neighbors (depth ≤ 2), tiered reading | [agentic-workflows.md](agentic-workflows.md#investigation-agent) |
 | Graph scope | One repository at HEAD, full re-ingest, summaries cached by hash | [knowledge-graph.md](knowledge-graph.md#mvp-schema-decided) |
 | Incident ↔ graph link | Evidence in Postgres stores graph symbol IDs; incidents are not mirrored into Neo4j | [knowledge-graph.md](knowledge-graph.md#mvp-schema-decided) |
 | Where code is changed | Only a separate clone under `WORKSPACE_DIR`; push only after a recorded approval | [agentic-workflows.md](agentic-workflows.md#coding-agent-mvp-design) |
@@ -58,23 +58,22 @@ flowchart TD
     HR --> GIT[Authorized Git workflow]
 ```
 
-## Current architecture (2026-12-11)
+## Current architecture (2026-12-12)
 
 ```mermaid
 flowchart TD
     LAB[incidentops-lab<br/>posts HTTP 5xx events] -->|POST /api/v1/events| API[FastAPI app<br/>main.py + api.py]
-    API --> SVC[investigation_service<br/>rule-based]
-    SVC --> GREP[evidence_service<br/>substring grep on EVIDENCE_REPO_PATH]
-    API --> PG[(PostgreSQL<br/>incidents, telemetry_events, investigations)]
-    API -->|startup connect + /health only| NEO[(Neo4j<br/>empty)]
-
-    subgraph NotIntegrated[Present but not called by any API]
-        ANA[code_intelligence.RepositoryAnalyzer<br/>in-memory Tree-sitter analysis]
-        AGENT[agents.build_investigation_graph<br/>LangGraph ReAct loop]
-        LLMF[core.llm.get_llm<br/>Sarvam / OpenAI]
-        AGENT --> LLMF
-        AGENT --> TOOL[tools.search_repository] --> GREP
-    end
+    API -->|background| ING[ingestion_service<br/>Tree-sitter analysis + summaries]
+    API -->|background| SVC[investigation_service]
+    SVC --> AGENT[investigation agent<br/>LangGraph, token budget]
+    AGENT --> CTX[investigation_context<br/>read-only, size-capped tools]
+    CTX --> NEO[(Neo4j<br/>code graph)]
+    CTX --> GREP[evidence_service<br/>grep fallback]
+    CTX --> PG
+    ING --> NEO
+    AGENT --> LLM[core.llm<br/>Sarvam / OpenAI]
+    ING --> LLM
+    API --> PG[(PostgreSQL<br/>incidents, telemetry_events, investigations,<br/>repository_ingestions, code_summaries, agent_steps)]
 ```
 
 ## Component responsibilities
@@ -82,19 +81,19 @@ flowchart TD
 | Component | Intended responsibility | Current state |
 |---|---|---|
 | FastAPI | All backend APIs | Incidents, events, investigations, `/health` |
-| PostgreSQL | Operational data, evidence, execution history, approvals, remediation, audit | Three tables; findings stored as JSON |
-| Neo4j | Shared code/runtime knowledge graph, retrieval | Driver connects; no schema, no data |
-| Tree-sitter | Deterministic structural analysis | Python parser + resolvers, in memory only |
-| LangGraph | Workflows, checkpoints, recovery | One agent-graph builder, never invoked; no checkpointer |
-| Sarvam AI | Initial LLM | Factory exists, unused, unverified |
+| PostgreSQL | Operational data, evidence, execution history, approvals, remediation, audit | Six tables; reports with evidence stored as JSON. No approvals or remediation |
+| Neo4j | Shared code/runtime knowledge graph, retrieval | Code graph written by ingestion, read by the investigation agent |
+| Tree-sitter | Deterministic structural analysis | Python parser + resolvers, persisted to Neo4j by ingestion |
+| LangGraph | Workflows, checkpoints, recovery | Investigation agent; no checkpointer |
+| Sarvam AI | Initial LLM | Used for code summaries and investigations |
 | Next.js / React Flow | Dashboard | Absent |
 | Git integration, isolated validation runner | Patch generation and validation | Absent |
 
 ## Key cross-cutting relationships
 
-- **Code intelligence ↔ investigation.** The intended link is the shared graph: telemetry (route, exception, stack frame) → graph node (handler, function) → callers/callees/dependencies → evidence. Today the two sides share no code: investigation uses `evidence_service` grep; code intelligence uses its own scanner and parser. The plan unifies them through the graph ([plan.md](../../plan.md) Steps 2–8); `grep_repository` stays only as an agent fallback.
-- **PostgreSQL ↔ Neo4j.** No cross-store identifier scheme exists yet. Decided for the MVP: evidence in Postgres references graph nodes by canonical symbol ID (`<module>:<qualified_name>`); see [knowledge-graph.md](knowledge-graph.md#mvp-schema-decided).
-- **Deterministic vs inferred.** No data structure records provenance yet. The only provenance-like pattern in code is `PythonSourceRoot(confidence, reason)`.
+- **Code intelligence ↔ investigation.** The intended link is the shared graph: telemetry (route, exception, stack frame) → graph node (handler, function) → callers/callees/dependencies → evidence. Since plan Step 8 the investigation agent follows it: stack frame → symbol → neighbors → source. `grep_repository` is only a fallback.
+- **PostgreSQL ↔ Neo4j.** Evidence in Postgres references graph nodes by canonical symbol ID (`<module>:<qualified_name>`); see [knowledge-graph.md](knowledge-graph.md#mvp-schema-decided).
+- **Deterministic vs inferred.** Graph edges are static facts (`source: "static"`), AI summaries carry `summary_source`, and a report's evidence is `verified` by the backend while its notes stay the LLM's claims.
 
 ## Architectural inconsistencies to be aware of
 

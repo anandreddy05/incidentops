@@ -78,12 +78,20 @@ erDiagram
         uuid id PK
         uuid incident_id FK "indexed"
         string status "20, default pending"
-        text summary
+        string category "20, nullable"
         text root_cause
-        json findings
+        float confidence "nullable"
+        json report "nullable"
+        text error "nullable"
+        int tokens_total "nullable"
+        float cost_total "nullable"
+        int latency_ms "nullable"
+        text summary "rule-based runs only"
+        json findings "rule-based runs only"
         timestamptz started_at
         timestamptz completed_at
         timestamptz created_at
+        timestamptz updated_at
     }
 ```
 
@@ -94,7 +102,10 @@ erDiagram
 | `incidents.status` | `open`, `investigating`, `resolved`, `closed` (only PATCH validates these) |
 | `incidents.severity` | Free string; ingestion uses `high` |
 | `investigations.status` | `pending`, `running`, `completed`, `failed` (response schema `Literal`) |
-| `investigations.findings[]` | Objects with `type` (`missing_telemetry`, `event_summary`, `http_5xx`, `source_code_evidence`), `description`, `evidence_event_ids`, optional `evidence` |
+| `investigations.category` | `code`, `infrastructure`, `configuration`, `unknown` |
+| `investigations.report` | `evidence[]` (`kind` `code`/`event`, `note`, `symbol_id`, `file`, `line`, `event_id`, `verified`), `suggested_actions[]`, `stop_reason` (`finished`, `token_budget`, `step_limit`) |
+| `investigations.error` | `<exception type>: <message>`, or `interrupted` after a restart |
+| `investigations.findings[]` | Only on rows from before the agent (Step 8). Objects with `type` (`missing_telemetry`, `event_summary`, `http_5xx`, `source_code_evidence`), `description`, `evidence_event_ids`, optional `evidence` |
 | `repository_ingestions.status` | `pending`, `running`, `completed`, `failed` |
 | `repository_ingestions.stats` | Counts read back from Neo4j (`repositories`, `files`, `classes`, `functions`, `contains`, `defines`, `imports`, `calls`), `shadowed_definitions`, and `expected` (the builder's counts) |
 | `telemetry_events.attributes` | Free JSON; ingestion reads `status_code`, `route`, `path`, `exception_type`, `stack_frames`. The lab also sends `method`, `request_id`, `duration_ms`, `exception_message`. Ingestion adds `normalized_stack_frames` (see [backend.md](backend.md#stack-frame-normalization)); raw `stack_frames` are kept for provenance |
@@ -116,7 +127,8 @@ Alembic, `backend/migrations/`, linear history:
 | `8673899e0321` | create `investigations` |
 | `95c56675de70` | create `repository_ingestions` (plan Step 5) |
 | `c2ca56f3650b` | create `code_summaries`, unique (`kind`, `source_hash`) (plan Step 6) |
-| `34e91f73b349` (head) | create `agent_steps`, unique (`run_type`, `run_id`, `seq`) (plan Step 7) |
+| `34e91f73b349` | create `agent_steps`, unique (`run_type`, `run_id`, `seq`) (plan Step 7) |
+| `68c2c1ba4cb5` (head) | `investigations`: add `category`, `confidence`, `report`, `error`, `tokens_total`, `cost_total`, `latency_ms`, `updated_at` (plan Step 8) |
 
 On 2026-12-10, the local database was at head and `alembic check` reported no drift. `migrations/env.py` takes the URL from `Settings.database_url` and uses `Base.metadata` for autogenerate. How to add migrations: [coding-conventions.md](../engineering/coding-conventions.md#adding-a-model-and-migration).
 
@@ -126,7 +138,7 @@ Decided 2026-12-11 for [plan.md](../../plan.md). 📋 Not implemented. Exact col
 
 | Change | Step | Purpose |
 |---|---|---|
-| `investigations` + `category`, `confidence`, `report` (JSON: evidence, suggested actions), `error`, `updated_at`, `tokens_total`, `cost_total`, `latency_ms`; statuses add `needs_review` | 8–9 | Structured agent report and failure recording |
+| `investigations.status` adds `needs_review` | 9 | Confidence gate |
 | `remediations`: `id`, `investigation_id`, `status` (`running`/`awaiting_review`/`revising`/`approved`/`rejected`/`pr_opened`/`failed`), `branch`, `workspace_path`, `diff`, `test_results` (JSON), `attempts`, `review_rounds`, `pr_url`, `error`, timestamps | 12 | Coding agent output and lifecycle |
 | `approvals`: `id`, `remediation_id`, `decision` (`approve`/`reject`), `comment`, `actor`, `created_at` | 13 | Human decisions; the push service requires an `approve` row |
 | LangGraph checkpoint tables (created by the Postgres checkpointer) | 13 | Pause/resume across restarts |
@@ -138,11 +150,11 @@ Evidence stays inside `investigations.report` for the MVP and references graph n
 | Gap | Impact |
 |---|---|
 | No enums/check constraints on status/severity | Invalid values can be stored via create endpoints |
-| `findings` is untyped `JSON` (not `JSONB`), no evidence/hypothesis tables | Cannot query, link or audit evidence (INV-4, NFR-2) |
+| `report` is `JSON` (not `JSONB`), no evidence/hypothesis tables | Cannot query, link or audit evidence (INV-4, NFR-2) |
 | No unique constraint for open-incident fingerprint | Concurrent 5xx events can create duplicate incidents |
 | Fingerprint falls back to raw `path` | Paths containing IDs would create one incident per ID |
 | Only 5xx events with integer `status_code` link to incidents | Other events are stored unattached |
-| `investigations` lacks `updated_at`, error details, trigger, agent-run link | No failure recording or execution history (HITL-2, HITL-6) |
+| `investigations` does not record what triggered a run | Incomplete audit trail (HITL-6) |
 | No tables for approvals, remediation | Planned above |
 | No tables for repositories/revisions or a general audit log | Deferred; see [roadmap](../engineering/implementation-roadmap.md#deferred-work-post-mvp-backlog) |
 | API tests use SQLite, not PostgreSQL | JSON behaviour and migrations are not tested |

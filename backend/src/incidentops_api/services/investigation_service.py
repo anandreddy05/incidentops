@@ -1,203 +1,179 @@
-"""Rule-based investigation, run by ``POST /api/v1/investigations/{id}/run``.
+"""Investigation runs: ``pending → running → completed | failed``.
 
-Reports symptoms found in an incident's telemetry plus text matches in the
-target repository. Uses no LLM and no knowledge graph, and never names a
-root cause.
+``POST /api/v1/investigations/{id}/run`` claims the investigation and starts
+:func:`run_investigation` in the background, which runs the agent and stores
+its report.
 """
 
+import asyncio
+import logging
+import time
 import uuid
 from datetime import UTC, datetime
+from typing import Any
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from fastapi.concurrency import run_in_threadpool
+from sqlalchemy import update
+from sqlalchemy.orm import Session, sessionmaker
 
-from incidentops_api.models import Incident, Investigation, TelemetryEvent
-from incidentops_api.services.evidence_service import search_source_code
+from incidentops_api.agents.investigation_agent import (
+    build_investigation_graph,
+    initial_message,
+)
+from incidentops_api.core.config import get_settings
+from incidentops_api.core.neo4j import neo4j_connection
+from incidentops_api.graph.queries import GraphQueryService
+from incidentops_api.models import Investigation
+from incidentops_api.schemas.investigation import StoredReport
+from incidentops_api.services.ingestion_service import repository_name
+from incidentops_api.services.investigation_context import InvestigationContext
+from incidentops_api.services.step_recorder import (
+    RUN_INVESTIGATION,
+    StepRecorder,
+    run_usage,
+)
+from incidentops_api.tools.investigation_tools import build_investigation_tools
+
+logger = logging.getLogger(__name__)
+
+MAX_ERROR_LENGTH = 2_000
+RUN_TIMEOUT_SECONDS = 900
+INTERRUPTED = "interrupted"
 
 
-def serialize_event(event: TelemetryEvent) -> dict:
-    """JSON-safe view of an event, embedded as evidence in findings."""
+def claim_investigation(db: Session, investigation_id: uuid.UUID) -> Investigation:
+    """Move a pending investigation to ``running`` and commit.
+
+    One conditional update, so of two simultaneous requests only one succeeds.
+
+    Raises:
+        LookupError: The investigation does not exist.
+        ValueError: The investigation is not ``pending``; each runs once.
+    """
+    claimed = db.execute(
+        update(Investigation)
+        .where(Investigation.id == investigation_id, Investigation.status == "pending")
+        .values(status="running", started_at=datetime.now(UTC))
+    )
+    db.commit()
+    investigation = db.get(Investigation, investigation_id)
+    if investigation is None:
+        raise LookupError("Investigation not found")
+    if claimed.rowcount == 0:
+        raise ValueError("Only pending investigations can be run")
+    return investigation
+
+
+def fail_interrupted_investigations(session_factory: sessionmaker[Session]) -> int:
+    """Mark investigations left ``running`` by a previous process as failed.
+
+    Runs live in the API process, so at startup none can still be going. This
+    assumes a single API process per database. Returns the number of rows.
+    """
+    with session_factory() as db:
+        result = db.execute(
+            update(Investigation)
+            .where(Investigation.status == "running")
+            .values(status="failed", error=INTERRUPTED, completed_at=datetime.now(UTC))
+        )
+        db.commit()
+        return result.rowcount
+
+
+def _load(db: Session, investigation_id: uuid.UUID) -> Investigation:
+    investigation = db.get(Investigation, investigation_id)
+    if investigation is None:
+        raise LookupError(f"Investigation {investigation_id} not found")
+    return investigation
+
+
+def _incident_of(
+    session_factory: sessionmaker[Session], investigation_id: uuid.UUID
+) -> uuid.UUID:
+    with session_factory() as db:
+        return _load(db, investigation_id).incident_id
+
+
+def _finish(
+    session_factory: sessionmaker[Session],
+    investigation_id: uuid.UUID,
+    **values: Any,
+) -> None:
+    """Store a run's outcome, with the usage its recorded steps add up to."""
+    with session_factory() as db:
+        investigation = _load(db, investigation_id)
+        tokens, cost = run_usage(db, RUN_INVESTIGATION, investigation_id)
+        investigation.tokens_total = tokens
+        investigation.cost_total = cost
+        investigation.completed_at = datetime.now(UTC)
+        for key, value in values.items():
+            setattr(investigation, key, value)
+        db.commit()
+
+
+async def _graph_queries() -> GraphQueryService | None:
+    """Query service of the target repository, or ``None`` without Neo4j."""
+    repository_path = get_settings().evidence_repo_path
+    if repository_path is None or not await neo4j_connection.try_connect():
+        logger.warning("Investigating without the knowledge graph")
+        return None
+    return GraphQueryService(neo4j_connection.driver, repository_name(repository_path))
+
+
+async def _investigate(
+    investigation_id: uuid.UUID, session_factory: sessionmaker[Session]
+) -> dict[str, Any]:
+    """Run the agent and return the columns that hold its report."""
+    incident_id = await run_in_threadpool(
+        _incident_of, session_factory, investigation_id
+    )
+    context = InvestigationContext(session_factory, incident_id, await _graph_queries())
+    agent = build_investigation_graph(build_investigation_tools(context))
+    recorder = StepRecorder(session_factory, RUN_INVESTIGATION, investigation_id)
+
+    state = await agent.ainvoke(
+        {"messages": [initial_message(await context.get_incident())]},
+        config={"callbacks": [recorder]},
+    )
+
+    report = state["report"]
+    stored = StoredReport(
+        evidence=await context.verify_evidence(report.evidence),
+        suggested_actions=report.suggested_actions,
+        stop_reason=state["stop_reason"],
+    )
     return {
-        "event_id": str(event.id),
-        "event_type": event.event_type,
-        "service": event.service,
-        "environment": event.environment,
-        "severity": event.severity,
-        "message": event.message,
-        "occurred_at": (event.occurred_at.isoformat() if event.occurred_at else None),
-        "received_at": (event.received_at.isoformat() if event.received_at else None),
-        "attributes": event.attributes or {},
+        "category": report.category,
+        "root_cause": report.root_cause.strip(),
+        "confidence": report.confidence,
+        "report": stored.model_dump(mode="json"),
     }
 
 
-def run_investigation(
-    db: Session,
-    investigation_id: uuid.UUID,
-) -> Investigation:
-    """Run a pending investigation synchronously and store its findings.
+async def run_investigation(
+    investigation_id: uuid.UUID, session_factory: sessionmaker[Session]
+) -> None:
+    """Background task for a claimed (``running``) investigation.
 
-    Findings, in order:
-
-    - ``missing_telemetry`` when the incident has no events, otherwise
-      ``event_summary`` listing every event;
-    - one ``http_5xx`` per (route, status code) pair among events whose integer
-      ``status_code`` is 500 or more;
-    - ``source_code_evidence`` when the text search finds matches for the
-      incident title, event messages or event routes (at most 5 per query and
-      20 in total, without duplicates).
-
-    Everything is committed once at the end, with status ``completed`` and
-    ``root_cause`` left ``None``. If anything fails before that commit, nothing
-    is stored and the investigation stays ``pending``.
-
-    Args:
-        db: Session to load the investigation with and commit in.
-        investigation_id: ID of the investigation to run.
-
-    Returns:
-        The refreshed, completed investigation.
-
-    Raises:
-        LookupError: The investigation or its incident does not exist.
-        ValueError: The investigation is not ``pending``; each runs once.
+    Never raises: any failure, including a run longer than
+    ``RUN_TIMEOUT_SECONDS``, is stored as ``failed`` with the exception type
+    and message. Tokens, cost and latency are stored for failed runs too. If
+    storing the outcome fails, that is logged and the row stays ``running``
+    until the next startup.
     """
-    investigation = db.get(Investigation, investigation_id)
+    started = time.perf_counter()
+    try:
+        async with asyncio.timeout(RUN_TIMEOUT_SECONDS):
+            values = await _investigate(investigation_id, session_factory)
+        values["status"] = "completed"
+    except Exception as exc:
+        logger.exception("Investigation %s failed", investigation_id)
+        # PostgreSQL text cannot store NUL characters.
+        error = f"{type(exc).__name__}: {exc}".replace("\x00", "")
+        values = {"status": "failed", "error": error[:MAX_ERROR_LENGTH]}
 
-    if investigation is None:
-        raise LookupError("Investigation not found")
-
-    if investigation.status != "pending":
-        raise ValueError("Only pending investigations can be run")
-
-    incident = db.get(Incident, investigation.incident_id)
-
-    if incident is None:
-        raise LookupError("Incident not found")
-
-    statement = (
-        select(TelemetryEvent)
-        .where(TelemetryEvent.incident_id == incident.id)
-        .order_by(TelemetryEvent.occurred_at.asc())
-    )
-
-    events = list(db.scalars(statement).all())
-
-    investigation.status = "running"
-    investigation.started_at = datetime.now(UTC)
-
-    findings = []
-
-    if not events:
-        findings.append(
-            {
-                "type": "missing_telemetry",
-                "description": "No telemetry events were found for this incident.",
-                "evidence_event_ids": [],
-            }
-        )
-    else:
-        findings.append(
-            {
-                "type": "event_summary",
-                "description": (
-                    f"Found {len(events)} telemetry event(s) linked to this incident."
-                ),
-                "evidence_event_ids": [str(event.id) for event in events],
-                "evidence": [serialize_event(event) for event in events],
-            }
-        )
-
-        route_errors = {}
-
-        for event in events:
-            attributes = event.attributes or {}
-            status_code = attributes.get("status_code")
-
-            if type(status_code) is int and status_code >= 500:
-                route = attributes.get("route") or attributes.get("path") or "unknown"
-
-                key = (route, status_code)
-
-                if key not in route_errors:
-                    route_errors[key] = []
-
-                route_errors[key].append(event)
-
-        for (route, status_code), matching_events in route_errors.items():
-            findings.append(
-                {
-                    "type": "http_5xx",
-                    "description": (
-                        f"Observed {len(matching_events)} HTTP "
-                        f"{status_code} error event(s) on route {route}."
-                    ),
-                    "evidence_event_ids": [str(event.id) for event in matching_events],
-                    "evidence": [serialize_event(event) for event in matching_events],
-                }
-            )
-    # Search source code for evidence related to the incident.
-    search_queries = [incident.title]
-
-    for event in events:
-        if event.message:
-            search_queries.append(event.message)
-
-        attributes = event.attributes or {}
-        route = attributes.get("route") or attributes.get("path")
-
-        if route:
-            search_queries.append(str(route))
-
-    source_matches = []
-    seen_matches = set()
-
-    for query in search_queries:
-        matches = search_source_code(query, max_results=5)
-
-        for match in matches:
-            match_key = (
-                match["file"],
-                match["line"],
-                match["snippet"],
-            )
-
-            if match_key in seen_matches:
-                continue
-
-            seen_matches.add(match_key)
-            source_matches.append(match)
-
-            if len(source_matches) >= 20:
-                break
-
-        if len(source_matches) >= 20:
-            break
-
-    if source_matches:
-        findings.append(
-            {
-                "type": "source_code_evidence",
-                "description": (
-                    f"Found {len(source_matches)} matching source-code "
-                    "line(s) in the configured repository."
-                ),
-                "evidence_event_ids": [],
-                "evidence": source_matches,
-            }
-        )
-    investigation.findings = findings
-    investigation.summary = (
-        f"Rule-based analysis reviewed {len(events)} telemetry "
-        f"event(s) for incident '{incident.title}'."
-    )
-
-    # This first version identifies symptoms, not the underlying cause.
-    investigation.root_cause = None
-
-    investigation.status = "completed"
-    investigation.completed_at = datetime.now(UTC)
-
-    db.commit()
-    db.refresh(investigation)
-
-    return investigation
+    values["latency_ms"] = round((time.perf_counter() - started) * 1000)
+    try:
+        await run_in_threadpool(_finish, session_factory, investigation_id, **values)
+    except Exception:
+        logger.exception("Could not store the outcome of %s", investigation_id)

@@ -1,4 +1,4 @@
-"""Agent observability (plan Step 7): one ``agent_steps`` row per LLM and tool call.
+"""Agent observability: one ``agent_steps`` row per LLM and tool call.
 
 :class:`StepRecorder` is a LangChain callback handler, so it traces any
 LangGraph graph, chain or chat model without changes to them::
@@ -314,6 +314,18 @@ def _model_name(
         or kwargs.get("name")
         or "llm"
     )
+
+
+def run_usage(db: Session, run_type: str, run_id: uuid.UUID) -> tuple[int, float]:
+    """Total tokens (input plus output) and cost in USD of one run's steps."""
+    tokens, cost = db.execute(
+        select(
+            func.coalesce(func.sum(AgentStep.input_tokens), 0)
+            + func.coalesce(func.sum(AgentStep.output_tokens), 0),
+            func.coalesce(func.sum(AgentStep.cost_usd), 0.0),
+        ).where(AgentStep.run_type == run_type, AgentStep.run_id == run_id)
+    ).one()
+    return int(tokens), float(cost)
 
 
 def list_steps(db: Session, run_type: str, run_id: uuid.UUID) -> list[AgentStep]:

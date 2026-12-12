@@ -163,17 +163,19 @@ Milestone A alone is a complete resume project. Do not start B until A is demoab
 
 **Verified 2026-12-12:** `test_step_recorder.py` (13: the draft investigation graph with a fake LLM leaves llm → tool → llm rows with tokens and cost; async graphs, LLM and tool errors, parallel tools, resumed runs, storage failure, truncation, endpoint) and an ingestion test for summary calls; full suite 210 passed, 2 skipped (206 passed, 6 skipped with Neo4j and Postgres unreachable); ruff clean; migration `34e91f73b349` applied, `alembic check` no drift. Live: the draft graph on `sarvam-105b` with Postgres recorded 3 steps (279 in / 112 out tokens, the grep tool at 4.7 s, 514 / 1,067); these rows were deleted afterwards. Decided: `services/step_recorder.py` `StepRecorder`; a row is written when its call ends, numbered by start order; a step that cannot be stored is logged and never fails the run, so Step 8's token budget must count from the graph state; Step 6 summary calls are traced too (`run_type` `summary`). Investigations are still rule-based, so their trace is empty until Step 8.
 
-### Step 8: Investigation agent ⬜
+### Step 8: Investigation agent ✅
 
 **Goal:** replace the rule-based run with the graph-guided agent. Design in [agentic-workflows.md](docs/architecture/agentic-workflows.md).
 
-- [ ] Tools (backed by services, read-only, size-capped): `get_incident_events`, `find_symbols_for_frames`, `search_symbols`, `get_symbol_overview` (signature, docstring, summary), `get_neighbors` (overviews only), `read_symbol_source`, `grep_repository` (fallback).
-- [ ] Token budget per investigation (setting). When exceeded, the agent is forced to finalize.
-- [ ] Structured report: `category` (`code`/`infrastructure`/`configuration`/`unknown`), `root_cause`, `confidence` (0–1), `evidence` (each with symbol ID or event ID, file, line), `suggested_actions`.
-- [ ] Runs in the background; status `pending → running → completed | failed`, with error recorded (B6). On startup, runs stuck in `running` are marked `failed: interrupted`.
-- [ ] Store the report on the investigation (new columns). Rule-based run removed or kept only as a fallback.
+- [x] Tools (backed by services, read-only, size-capped): `get_incident_events`, `find_symbols_for_frames`, `search_symbols`, `get_symbol_overview` (signature, docstring, summary), `get_neighbors` (overviews only), `read_symbol_source`, `grep_repository` (fallback).
+- [x] Token budget per investigation (setting). When exceeded, the agent is forced to finalize.
+- [x] Structured report: `category` (`code`/`infrastructure`/`configuration`/`unknown`), `root_cause`, `confidence` (0–1), `evidence` (each with symbol ID or event ID, file, line), `suggested_actions`.
+- [x] Runs in the background; status `pending → running → completed | failed`, with error recorded (B6). On startup, runs stuck in `running` are marked `failed: interrupted`.
+- [x] Store the report on the investigation (new columns). Rule-based run removed or kept only as a fallback.
 
 **Done when:** on a planted lab bug, the agent names the right file and function, with evidence, and its steps are visible via the API.
+
+**Verified 2026-12-12:** `test_investigation_agent.py` (10), `test_investigation_context.py` (10) and `test_investigations.py` (10) with a fake LLM and graph; full suite 236 passed, 2 skipped (232 passed, 6 skipped with Neo4j and Postgres unreachable); ruff clean; migration `68c2c1ba4cb5` applied, `alembic check` no drift. Live on `sarvam-105b`, with two bugs planted in a temporary clone of the lab and triggered through its API: (1) `checkout` reads `product.unit_price`, which does not exist → named `order_service.py` `checkout` line 83, confidence 0.95, 30,146 tokens, 5.2 s; (2) `get_or_create_cart` lacks its final `return cart`, so its caller `get_cart_response` crashes → named `get_or_create_cart`, not the crashing function, confidence 0.95, 21,197 tokens, 5.5 s. All cited evidence verified, all steps visible through the API. With a budget of 3,000 tokens the agent was cut off and still reported (`stop_reason` `token_budget`), but blamed the crashing function with confidence 0.7, which would just pass Step 9's default gate. An API killed during a run marked it `failed: interrupted` at the next start. The clone, its graph and the temporary database were deleted; the lab checkout was not touched. Decided: the rule-based run is removed (no LLM configured → 503, the investigation stays `pending`); tools are bound to one incident and take no incident ID; cited evidence is checked against the graph and the events and marked `verified`; the final report call comes on top of the budget.
 
 ### Step 9: Not-code branch ⬜
 

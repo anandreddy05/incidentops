@@ -14,7 +14,7 @@ uv run ruff format --check src tests   # formatting check
 
 `pyproject.toml` has a `[tool.pytest.ini_options]` section that registers markers (`neo4j`, `live`). `tests/conftest.py` adds a `--live` option; without it, tests marked `live` are skipped. There is no Ruff configuration; Ruff runs with its own defaults, which in the installed version include import sorting (`I`), pyupgrade (`UP`) and blind-except (`BLE`) rules.
 
-## Test suite layout (106 tests: 104 run by default, 2 live)
+## Test suite layout
 
 | File | Tests | Needs services? | Covers |
 |---|---|---|---|
@@ -27,9 +27,11 @@ uv run ruff format --check src tests   # formatting check
 | `test_analyzer.py` | 27 | no | `RepositoryAnalyzer`: source roots, and end-to-end call resolution on `tests/fixtures/sample_repo` (relative paths, canonical IDs, cross-file calls, unresolved reasons/candidates) |
 | `test_evidence_service.py` | 4 | no | grep search (monkeypatched settings) |
 | `test_incidents_api.py` | 7 | no | incidents and events API |
-| `test_investigations.py` | 4 | no | investigation API (source search stubbed) |
+| `test_investigations.py` | 10 | no | investigation API: background run, stored report and trace, failures, timeout, startup cleanup (fake LLM and graph) |
+| `test_investigation_agent.py` | 10 | no | agent graph with a scripted model: loop, token budget, step limit, tool errors, invalid reports, LLM retries |
+| `test_investigation_context.py` | 10 | no | what the tools can read: incident scope, size caps, evidence checks |
 | `test_health.py` | 4 | no | `/health` healthy / degraded / unhealthy, startup without Neo4j |
-| `test_step_recorder.py` | 13 | no | `StepRecorder` on graph runs with a fake chat model: rows, errors, parallel tools, resumed runs; `GET /investigations/{id}/steps` |
+| `test_step_recorder.py` | 13 | no | `StepRecorder` on runs of a minimal agent graph with a fake chat model: rows, errors, parallel tools, resumed runs; `GET /investigations/{id}/steps` |
 | `test_llm.py` | 5 | 2 `live` tests call the LLM provider | Live: tool call round trip, structured output, `usage_metadata`. Offline: `compute_cost`, unknown provider |
 
 ## How API tests work
@@ -37,12 +39,15 @@ uv run ruff format --check src tests   # formatting check
 API tests build an in-memory **SQLite** engine (`StaticPool`), run `Base.metadata.create_all`, override `get_db` via `app.dependency_overrides` and use `with TestClient(app)`, which runs the app lifespan.
 
 - `tests/conftest.py` has an autouse fixture that makes `neo4j_connection.try_connect` return `False`, so every test runs as if Neo4j were down, whether or not Docker is up. Tests that need the real graph are marked `@pytest.mark.neo4j` and keep the real connection.
+- `tests/conftest.py` also stubs `fail_interrupted_investigations`: the lifespan calls it with the real `SessionLocal`, which dependency overrides do not replace.
+- `tests/agent_fakes.py` has the scripted chat model and the fake graph for agent tests.
+- Tests that run the agent use an SQLite **file** (`tmp_path`), not `StaticPool`: tools and the step recorder use sessions in several threads, and on one shared connection closing a session rolls back another's uncommitted insert.
 - `test_health.py` monkeypatches `main.check_postgres` / `main.check_neo4j`. Import the module with `importlib.import_module("incidentops_api.main")`: the package also exports a stub function named `main` that shadows `from incidentops_api import main`.
 - PostgreSQL-specific behaviour and Alembic migrations are not exercised by tests.
 
 ## Known test gaps
 
-- The draft LangGraph agent is only tested as a traced graph with a fake model (`test_step_recorder.py`), not for the quality of its answers.
+- The investigation agent is tested with a fake model. The quality of its answers was checked by hand on two planted bugs ([plan.md](../../plan.md) Step 8); evals come in Step 10.
 
 Conventions: the suite never needs Docker (done in Step 0). Live LLM tests are marked `live` and skipped unless `--live` is given (Step 1). Planned: Neo4j integration tests are marked `neo4j` and skipped when Neo4j is unreachable (Step 5); agent tests use a fake chat model.
 
@@ -51,7 +56,7 @@ Conventions: the suite never needs Docker (done in Step 0). Live LLM tests are m
 - Code-intelligence tests: build small fixture repos under `tmp_path` with helper functions (see `create_file` in `test_analyzer.py`); parse sources via `PythonParser().parse_source(bytes, file_path)`. Always add an end-to-end case through `RepositoryAnalyzer` too: unit tests that pass relative paths directly hid the path identity bug (B1).
 - `tests/fixtures/sample_repo/` is a static multi-file repository (absolute, relative, aliased and submodule imports; cross-file and unresolvable calls) for analyzer tests and later graph-ingestion tests. pytest does not collect `tests/fixtures` (`norecursedirs`).
 - Service tests: monkeypatch the module-level `get_settings` (see `test_evidence_service.py`).
-- API tests: reuse the `client` fixture pattern. Stub external lookups such as `search_source_code` with `monkeypatch` (see `test_investigations.py`).
+- API tests: reuse the `client` fixture pattern. Script the LLM with `FakeChatModel` from `agent_fakes.py` (see `test_investigations.py`).
 - Assert behaviour, not just absence of errors. Every resolver test must assert the resolved or unresolved outcome.
 
 ## Evals

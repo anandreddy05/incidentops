@@ -123,7 +123,7 @@ From [plan.md](../../plan.md). 📋 Not implemented. (Step 2, identity and resol
 | 5 | Results written to Neo4j ([knowledge-graph.md](knowledge-graph.md#mvp-schema-decided)) |
 | 6 | LLM summaries for symbols without a useful docstring, cached by `source_hash` and marked `summary_source: "llm"` |
 
-These feed **tiered reading**: agents see signature + docstring first, then the summary, and fetch full source only for the few symbols they need ([agentic-workflows.md](agentic-workflows.md#investigation-agent-mvp-design)).
+These feed **tiered reading**: agents see signature + docstring first, then the summary, and fetch full source only for the few symbols they need ([agentic-workflows.md](agentic-workflows.md#investigation-agent)).
 
 Still out of scope for the MVP: base classes, inheritance and `super()` resolution, type inference for `obj.method()`, re-exports, non-Python languages, faster scanning (B11).
 

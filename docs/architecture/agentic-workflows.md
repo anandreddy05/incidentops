@@ -2,30 +2,11 @@
 
 Covers the current state and the decided MVP design for investigation execution, the coding agent, LangGraph agents, tools, human approval, observability and the LLM provider abstraction.
 
-## Current investigation path (✅ rule-based)
+## Investigation run (✅ plan Step 8)
 
-The only investigation that runs is `services/investigation_service.py` `run_investigation`, called by `POST /api/v1/investigations/{id}/run`. It is deterministic and makes no LLM calls; see [backend.md](backend.md#investigation-run). It never produces a root cause. In real data inspected on 2026-12-10, neither stored investigation contained source-code evidence.
+`POST /api/v1/investigations/{id}/run` starts the LangGraph agent in the background; see [backend.md](backend.md#investigation-run) for the run's lifecycle and [below](#investigation-agent) for the agent. The earlier rule-based run was removed; its results stay readable in `summary` and `findings`.
 
-## LangGraph agent (🔌 present but not integrated)
-
-`agents/investigation_agent.py` `build_investigation_graph()` compiles a ReAct-style loop:
-
-```mermaid
-flowchart LR
-    START((start)) --> agent[agent<br/>LLM with bound tools<br/>+ SYSTEM_PROMPT]
-    agent -->|tool calls| tools[ToolNode]
-    tools --> agent
-    agent -->|no tool calls| END((end))
-```
-
-- **System prompt:** SRE investigator; separate facts from hypotheses; never invent evidence; never modify code, databases or production; never execute remediation.
-- **Tools:** only `tools/source_code_tools.py` `search_repository(query)` → `evidence_service.search_source_code` (grep, max 10 results).
-- **State:** `agents/state.py` `InvestigationState` — `messages` (with `add_messages`), `investigation_id`, `incident_id`, `incident_context`, `evidence`, `final_report`. Only `messages` is used.
-- **Not wired:** no API or service calls `build_investigation_graph()`. `tools/telemetry_tools.py` `get_incident_context(db, incident_id)` is a plain function, not a tool, and unused.
-- **No checkpointer, no interrupts, no timeouts/retries, no persistence of runs.** LLM and tool calls are recorded when the graph is invoked with a `StepRecorder` ([Observability](#observability)).
-- **Runs end to end** with a fake LLM (`test_step_recorder.py`) and, once on 2026-12-12, live with Sarvam. The quality of its answers is not evaluated.
-
-## LLM provider abstraction (🔌)
+## LLM provider abstraction (✅)
 
 `core/llm.py` `get_llm()` (`lru_cache`d) returns a LangChain chat model at `temperature=0`:
 
@@ -36,7 +17,7 @@ flowchart LR
 
 The model comes from `LLM_MODEL` (default `sarvam-105b`). An unknown provider or a missing key raises `ValueError`.
 
-`compute_cost(usage_metadata)` returns the USD cost of one call from `LLM_INPUT_COST_PER_1K` and `LLM_OUTPUT_COST_PER_1K` (both default 0, meaning cost is not tracked). The step recorder and the summaries use it.
+`compute_cost(usage_metadata)` returns the USD cost of one call from `LLM_INPUT_COST_PER_1K` and `LLM_OUTPUT_COST_PER_1K` (both default 0, meaning cost is not tracked). The step recorder and the summaries use it. `call_options(max_tokens, reasoning_effort)` builds the per-call options that summaries and the investigation agent bind (reasoning effort is sent to Sarvam only).
 
 ### Provider capability check (✅ 2026-12-11, Step 1)
 
@@ -53,14 +34,14 @@ Observations that matter for later steps:
 
 - Output tokens include the model's reasoning: a single tool call cost about 180 output tokens. Token budgets (Step 8) must count `output_tokens`, not visible text length.
 - Text content can start with a newline; strip it before storing.
-- The default output cap (2,048 tokens) includes reasoning, so a long reasoning trace leaves empty content with `finish_reason: length`. Step 6 summaries bind `max_tokens` and `reasoning_effort="low"` per call ([knowledge-graph.md](knowledge-graph.md#summaries-step-6)); the agents (Step 8) need the same care.
+- The default output cap (2,048 tokens) includes reasoning, so a long reasoning trace leaves empty content with `finish_reason: length`. Step 6 summaries bind `max_tokens` and `reasoning_effort="low"` per call ([knowledge-graph.md](knowledge-graph.md#summaries-step-6)); the investigation agent does the same and asks again after an empty reply.
 - Classification depends on the prompt: with a bare one-line prompt, an exploratory probe labelled a `ConnectionRefusedError` as `code`; with the incident details and explicit categories it chose `infrastructure`. The investigation prompt (Steps 8–9) must describe the categories, and evals (Step 10) measure this.
 
 If Sarvam later fails these checks, switch through `LLM_PROVIDER` (OpenAI is already wired) and re-run the live tests.
 
 Keep all model access behind `get_llm()` (or its successor) so the provider can be replaced.
 
-## MVP design (decided 2026-12-11, 📋 not implemented except [observability](#observability))
+## MVP design (decided 2026-12-11; ✅ [investigation agent](#investigation-agent) and [observability](#observability), 📋 the rest)
 
 Built in [plan.md](../../plan.md) Steps 7–16. Record any change to these decisions here.
 
@@ -80,42 +61,59 @@ flowchart TD
     H -->|approve| P[push branch + open PR]
 ```
 
-### Investigation agent (MVP design)
+### Investigation agent
 
-A LangGraph tool-calling loop (the existing `build_investigation_graph` evolves into it) with a forced finalize step.
+✅ Implemented in plan Step 8, except the parts marked Step 9. `agents/investigation_agent.py` `build_investigation_graph(tools)`:
 
-**Tools.** All are thin `@tool` wrappers over services. They are read-only and size-capped in the service, not by the prompt.
+```mermaid
+flowchart LR
+    START((start)) --> agent[agent<br/>LLM with tools]
+    agent -->|tool calls| tools[tools<br/>parallel, errors returned]
+    tools --> agent
+    agent -->|empty reply| agent
+    agent -->|no tool calls, or<br/>budget or step limit| write_report[write_report<br/>forced structured report]
+    write_report --> END((end))
+```
 
-| Tool | Returns | Tier |
-|---|---|---|
-| `get_incident_events(incident_id)` | Events with exception type, message, normalized stack frames | — |
-| `find_symbols_for_frames(incident_id)` | Graph symbols containing each frame's file and line | 1 |
-| `search_symbols(query)` | Matches from the Neo4j full-text index (name, docstring, summary) | 1 |
-| `get_symbol_overview(symbol_id)` | Signature, docstring, summary, file, line range, route | 1–2 |
-| `get_neighbors(symbol_id, direction, depth≤2)` | Callers/callees/imports as overviews only, never source | 1–2 |
-| `read_symbol_source(symbol_id)` | Full source of one symbol, capped in characters | 3 |
-| `grep_repository(query)` | Fallback text search (existing `evidence_service`) | — |
-| `query_metrics(service)` | Error rate, p95 latency, target `up` from the lab Prometheus | — |
+**Tools.** `tools/investigation_tools.py` holds thin `@tool` wrappers over `services/investigation_context.py` `InvestigationContext`, which is read-only and enforces scope and size. The context is bound to one incident, so no tool takes an incident ID and the agent cannot read another incident.
+
+| Tool | Returns | Cap | Tier |
+|---|---|---|---|
+| `get_incident_events()` | Events with route, status, exception and normalized stack frames; identical events merged with a count | 10 distinct, from the newest 200 | — |
+| `find_symbols_for_frames()` | Each stack frame with the overview of the symbol containing it, innermost first | 15 frames | 1 |
+| `search_symbols(query)` | Matches from the Neo4j full-text index (name, docstring, summary) | 8 | 1 |
+| `get_symbol_overview(symbol_id)` | Signature, docstring, summary, file, line range, route | texts 500 characters | 1–2 |
+| `get_neighbors(symbol_id, direction, depth≤2)` | Callers/callees/imports as overviews only, never source | 15 | 1–2 |
+| `read_symbol_source(symbol_id)` | Source of one symbol with line numbers | 12,000 characters, whole lines | 3 |
+| `grep_repository(query)` | Fallback text search (`evidence_service`) | 10 lines | — |
+| `query_metrics(service)` | 📋 Step 9: error rate, p95 latency, target `up` from the lab Prometheus | | — |
+
+An unknown symbol ID is an error, not an empty result. Without Neo4j the run continues: the graph tools return an error that points to `grep_repository`.
 
 **Tiered reading.** The prompt and tool design push the agent to start from the stack frames, read overviews (tier 1–2) of the frames and their neighbors, and call `read_symbol_source` only for the few symbols it suspects. Neighbor tools never return source. This is the main lever on token cost and latency; evals compare it with a naive grep + whole-file baseline.
 
-**Token budget.** `INVESTIGATION_TOKEN_BUDGET` (setting). After each LLM call the graph sums `usage_metadata`. When the budget is reached, the graph routes to a finalize node that asks for the report with the evidence gathered so far.
+**Limits.** Enforced in the graph, from its own state:
 
-**Output.** A Pydantic model, produced by structured output (or a `submit_report` tool if the provider lacks structured output):
+- `INVESTIGATION_TOKEN_BUDGET` (default 60,000): input plus output tokens summed over the LLM calls (estimated from text length if the provider reports no usage). When it is reached, requested tools are not run and the agent must report. The budget limits evidence gathering: the call that crosses it and the report call come on top. The two live runs of Step 8 used 21,000 and 30,000 tokens.
+- 20 LLM calls, 8 tool calls per turn, 15 minutes per run.
+
+**Output.** `schemas/investigation.py` `InvestigationReport`, submitted through a forced tool call. An invalid report is sent back with the validation errors, at most 3 attempts in all.
 
 | Field | Meaning |
 |---|---|
 | `category` | `code` · `infrastructure` · `configuration` · `unknown` |
 | `root_cause` | One or two sentences |
-| `confidence` | 0–1 |
-| `evidence[]` | `kind` (`code`/`event`/`metric`), `symbol_id` or `event_id`, `file`, `line`, `note` |
+| `confidence` | 0–1, the model's own estimate; not calibrated until the evals (Step 10) |
+| `evidence[]` | `kind` (`code`/`event`; `metric` in Step 9), `symbol_id` or `event_id`, `file`, `line`, `note`. For `code`, the first item is the function to change |
 | `suggested_actions[]` | Short actionable steps |
 
-**Not-code branch.** Exception types such as `ConnectionRefusedError`, `OperationalError` or timeouts, plus Prometheus signals (target down, latency spike), point to `infrastructure` or `configuration`. Such reports end the flow with suggested actions.
+**Evidence check.** The backend looks up every cited symbol (in the graph, at that file and line) and event (of this incident) and stores the result as `verified`. This catches invented references. It does not confirm the `note`, which stays the LLM's claim. The stored report also has `stop_reason`: `finished`, `token_budget` or `step_limit`.
 
-**Confidence gate.** Only `category == code` and `confidence ≥ REMEDIATION_MIN_CONFIDENCE` (default 0.7) continue to the coding agent. A code-category report below the threshold gets status `needs_review`; a human can still start remediation manually.
+**Errors.** Tool errors go back to the agent as tool messages. LLM errors are retried twice with backoff, then the run fails.
 
-**Execution.** Runs as a background task, not inside the HTTP request. Status `pending → running → completed | needs_review | failed`, with `error` recorded. At startup, investigations left in `running` are marked `failed` with `interrupted`. Tool errors are returned to the agent as tool messages; LLM errors are retried twice with backoff, then the run fails.
+**Not-code branch.** 📋 Step 9. The prompt already describes the categories; Prometheus signals (target down, latency spike) are missing.
+
+**Confidence gate.** 📋 Step 9. Only `category == code` and `confidence ≥ REMEDIATION_MIN_CONFIDENCE` (default 0.7) continue to the coding agent. A code-category report below the threshold gets status `needs_review`; a human can still start remediation manually. Consider `stop_reason` too: in Step 8's check a run cut off by its budget blamed the wrong function with confidence 0.7.
 
 ### Coding agent (MVP design)
 
@@ -146,12 +144,12 @@ A LangGraph tool-calling loop (the existing `build_investigation_graph` evolves 
 
 ```python
 recorder = StepRecorder(session_factory, RUN_INVESTIGATION, investigation_id)
-graph.invoke(state, config={"callbacks": [recorder]})
+await graph.ainvoke(state, config={"callbacks": [recorder]})
 ```
 
-- **Used by:** ingestion summaries (`run_type` `summary`, run ID = ingestion ID). The investigation agent attaches it in Step 8 and remediation in Step 12. `GET /api/v1/investigations/{id}/steps` returns an investigation's trace.
+- **Used by:** ingestion summaries (`run_type` `summary`, run ID = ingestion ID). Also by the investigation agent; remediation attaches it in Step 12. `run_usage` sums a run's tokens and cost. `GET /api/v1/investigations/{id}/steps` returns an investigation's trace.
 - **When:** each row is committed as its call ends, so a running trace can be polled. `seq` is the order in which calls started; a recorder on a resumed run continues the numbering. A call cut off by a process crash leaves only a gap.
-- **Never breaks the run:** a step that cannot be stored is logged and dropped. The token budget (Step 8) must therefore count usage from the graph state, not from these rows.
+- **Never breaks the run:** a step that cannot be stored is logged and dropped. The token budget therefore counts usage from the graph state, not from these rows.
 - **Truncation:** input and output are cut to 4,000 characters in the middle, keeping the system prompt and the newest messages.
 - **Errors:** raised errors are recorded even when the graph turns them into tool messages. A call to a tool that does not exist never runs, so it has no tool step; it is visible in the LLM step's output.
 

@@ -1,7 +1,7 @@
 """Case-insensitive text search over the target repository's Python files.
 
-Used by the rule-based investigation and by the agent's ``search_repository``
-tool. Read-only.
+Behind the investigation agent's ``grep_repository`` tool, the fallback when the
+knowledge graph does not help. Read-only.
 """
 
 from incidentops_api.core.config import get_settings

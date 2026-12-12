@@ -6,17 +6,16 @@ import threading
 import uuid
 
 import pytest
+from agent_fakes import FakeChatModel, ai
 from fastapi.testclient import TestClient
-from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import tool
 from langgraph.graph import END, START, MessagesState, StateGraph
-from langgraph.prebuilt import ToolNode
+from langgraph.prebuilt import ToolNode, tools_condition
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from incidentops_api.agents import investigation_agent
 from incidentops_api.core.config import get_settings
 from incidentops_api.db.base import Base
 from incidentops_api.db.dependencies import get_db
@@ -29,36 +28,6 @@ from incidentops_api.services.step_recorder import (
     list_steps,
     truncate,
 )
-
-
-class FakeChatModel(GenericFakeChatModel):
-    """Replays messages; accepts tools; raises the exceptions it is given."""
-
-    def bind_tools(self, tools, **kwargs):
-        return self
-
-    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
-        upcoming = next(self.messages)
-        if isinstance(upcoming, Exception):
-            raise upcoming
-        self.messages = iter([upcoming, *self.messages])
-        return super()._generate(messages, stop, run_manager, **kwargs)
-
-
-def ai(content="", calls=(), tokens=(100, 20)):
-    return AIMessage(
-        content=content,
-        tool_calls=[
-            {"name": name, "args": args, "id": f"call-{index}"}
-            for index, (name, args) in enumerate(calls)
-        ],
-        usage_metadata=tokens
-        and {
-            "input_tokens": tokens[0],
-            "output_tokens": tokens[1],
-            "total_tokens": sum(tokens),
-        },
-    )
 
 
 @pytest.fixture
@@ -84,15 +53,29 @@ def steps_of(sessions, run_id, run_type=RUN_INVESTIGATION):
         return list_steps(db, run_type, run_id)
 
 
-def investigation_graph(monkeypatch, *messages):
-    """The real investigation graph, with the model and the grep faked."""
+def agent_graph(*messages):
+    """A minimal agent: a fake model and one tool, alternating."""
+
+    @tool
+    def search_repository(query: str) -> list[dict]:
+        """Search the code."""
+        return [{"file": "app/orders.py", "line": 7}]
+
     model = FakeChatModel(messages=iter(messages))
-    monkeypatch.setattr(investigation_agent, "get_llm", lambda: model)
-    monkeypatch.setattr(
-        "incidentops_api.tools.source_code_tools.search_source_code",
-        lambda query, max_results: [{"file": "app/orders.py", "line": 7}],
+    builder = StateGraph(MessagesState)
+    builder.add_node(
+        "agent",
+        lambda state: {
+            "messages": [
+                model.invoke([SystemMessage("Investigate."), *state["messages"]])
+            ]
+        },
     )
-    return investigation_agent.build_investigation_graph()
+    builder.add_node("tools", ToolNode([search_repository]))
+    builder.add_edge(START, "agent")
+    builder.add_conditional_edges("agent", tools_condition)
+    builder.add_edge("tools", "agent")
+    return builder.compile()
 
 
 def run(graph, recorder, text="Why does checkout fail?"):
@@ -110,10 +93,8 @@ def tool_graph(*tools):
     return builder.compile()
 
 
-def test_graph_run_records_llm_and_tool_steps(sessions, prices, monkeypatch):
-    graph = investigation_graph(
-        monkeypatch,
-        # Sarvam sends a bare newline as the content of a tool-calling reply.
+def test_graph_run_records_llm_and_tool_steps(sessions, prices):
+    graph = agent_graph(  # Sarvam sends a bare newline as the content of a tool-calling reply.
         ai("\n", calls=[("search_repository", {"query": "checkout"})]),
         ai("Root cause: orders.py", tokens=(200, 50)),
     )
@@ -168,8 +149,8 @@ def test_async_graph_run_records_steps(sessions):
     assert (step.kind, step.output) == ("llm", "done")
 
 
-def test_llm_error_is_recorded_and_still_raised(sessions, monkeypatch):
-    graph = investigation_graph(monkeypatch, RuntimeError("rate limited"))
+def test_llm_error_is_recorded_and_still_raised(sessions):
+    graph = agent_graph(RuntimeError("rate limited"))
     run_id = uuid.uuid4()
 
     with pytest.raises(RuntimeError, match="rate limited"):
@@ -237,13 +218,13 @@ def test_parallel_tool_calls_each_get_a_step(sessions):
     }
 
 
-def test_resumed_run_continues_the_sequence(sessions, monkeypatch):
+def test_resumed_run_continues_the_sequence(sessions):
     run_id = uuid.uuid4()
     for answer in ("first", "second"):
-        graph = investigation_graph(monkeypatch, ai(answer))
+        graph = agent_graph(ai(answer))
         run(graph, StepRecorder(sessions, RUN_INVESTIGATION, run_id))
     # Another run type with the same ID is a separate trace.
-    graph = investigation_graph(monkeypatch, ai("summary"))
+    graph = agent_graph(ai("summary"))
     run(graph, StepRecorder(sessions, RUN_SUMMARY, run_id))
 
     steps = steps_of(sessions, run_id)
@@ -252,8 +233,8 @@ def test_resumed_run_continues_the_sequence(sessions, monkeypatch):
     assert summary.seq == 1
 
 
-def test_missing_usage_is_unknown_not_zero(sessions, monkeypatch):
-    graph = investigation_graph(monkeypatch, ai("ok", tokens=None))
+def test_missing_usage_is_unknown_not_zero(sessions):
+    graph = agent_graph(ai("ok", tokens=None))
     run_id = uuid.uuid4()
 
     run(graph, StepRecorder(sessions, RUN_INVESTIGATION, run_id))
@@ -262,11 +243,11 @@ def test_missing_usage_is_unknown_not_zero(sessions, monkeypatch):
     assert step.input_tokens is step.output_tokens is step.cost_usd is None
 
 
-def test_storage_failure_does_not_break_the_run(monkeypatch, caplog):
+def test_storage_failure_does_not_break_the_run(caplog):
     def no_database():
         raise ConnectionError("database is down")
 
-    graph = investigation_graph(monkeypatch, ai("still answered"))
+    graph = agent_graph(ai("still answered"))
 
     result = run(graph, StepRecorder(no_database, RUN_INVESTIGATION, uuid.uuid4()))
 
@@ -274,8 +255,8 @@ def test_storage_failure_does_not_break_the_run(monkeypatch, caplog):
     assert "Could not record llm step" in caplog.text
 
 
-def test_long_input_is_truncated_in_the_middle(sessions, monkeypatch):
-    graph = investigation_graph(monkeypatch, ai("y" * 10_000))
+def test_long_input_is_truncated_in_the_middle(sessions):
+    graph = agent_graph(ai("y" * 10_000))
     run_id = uuid.uuid4()
 
     run(
@@ -307,15 +288,14 @@ def client(sessions):
     app.dependency_overrides.clear()
 
 
-def test_steps_endpoint_returns_the_trace(client, sessions, monkeypatch):
+def test_steps_endpoint_returns_the_trace(client, sessions):
     incident = client.post("/api/v1/incidents", json={"title": "Checkout fails"})
     created = client.post(f"/api/v1/incidents/{incident.json()['id']}/investigations")
     investigation_id = created.json()["id"]
     url = f"/api/v1/investigations/{investigation_id}/steps"
     assert client.get(url).json() == []
 
-    graph = investigation_graph(
-        monkeypatch,
+    graph = agent_graph(
         ai(calls=[("search_repository", {"query": "checkout"})]),
         ai("Root cause: orders.py"),
     )

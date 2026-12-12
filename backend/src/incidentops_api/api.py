@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from incidentops_api.core.config import get_settings
+from incidentops_api.core.llm import get_llm
 from incidentops_api.core.neo4j import neo4j_connection
 from incidentops_api.db.dependencies import get_db, get_session_factory
 from incidentops_api.models import (
@@ -43,6 +44,7 @@ from incidentops_api.services.ingestion_service import (
     run_ingestion,
 )
 from incidentops_api.services.investigation_service import (
+    claim_investigation,
     run_investigation,
 )
 from incidentops_api.services.step_recorder import RUN_INVESTIGATION, list_steps
@@ -336,21 +338,56 @@ def list_investigations(
     return list(db.scalars(statement).all())
 
 
-@router.post(
-    "/investigations/{investigation_id}/run",
+@router.get(
+    "/investigations/{investigation_id}",
     response_model=InvestigationResponse,
 )
-def start_investigation(
+def get_investigation(
     investigation_id: uuid.UUID,
     db: Annotated[Session, Depends(get_db)],
 ) -> Investigation:
-    """Run a pending investigation synchronously and return the result.
+    """Return an investigation's status and report; ``404`` if it does not
+    exist.
+    """
+    investigation = db.get(Investigation, investigation_id)
 
-    ``404`` if the investigation or its incident does not exist, ``409`` if the
-    investigation is not ``pending``.
+    if investigation is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Investigation not found",
+        )
+
+    return investigation
+
+
+@router.post(
+    "/investigations/{investigation_id}/run",
+    response_model=InvestigationResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def start_investigation(
+    investigation_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
+    db: Annotated[Session, Depends(get_db)],
+    session_factory: Annotated[sessionmaker[Session], Depends(get_session_factory)],
+) -> Investigation:
+    """Start the investigation agent in the background.
+
+    Responds ``202`` with the ``running`` investigation; poll
+    ``GET /investigations/{id}`` for the report and ``/steps`` for progress.
+    ``404`` if the investigation does not exist, ``409`` if it is not
+    ``pending``, ``503`` if no LLM is configured (it then stays ``pending``).
     """
     try:
-        return run_investigation(db, investigation_id)
+        get_llm()
+    except (ValueError, ImportError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"The LLM is not available: {exc}",
+        ) from exc
+
+    try:
+        investigation = claim_investigation(db, investigation_id)
     except LookupError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -361,6 +398,10 @@ def start_investigation(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(exc),
         ) from exc
+
+    background_tasks.add_task(run_investigation, investigation_id, session_factory)
+
+    return investigation
 
 
 @router.get(
@@ -374,8 +415,7 @@ def list_investigation_steps(
     """Trace of an investigation: its LLM and tool calls, in the order they
     started; ``404`` if the investigation does not exist.
 
-    Empty for rule-based runs, which make no such calls. Steps appear as they
-    finish, so a running investigation can be polled.
+    Steps appear as they finish, so a running investigation can be polled.
     """
     if db.get(Investigation, investigation_id) is None:
         raise HTTPException(

@@ -70,6 +70,13 @@ class Settings(BaseSettings):
     # symbols. Empty means the provider default.
     summary_reasoning_effort: str = "low"
 
+    # Investigation agent (plan Step 8). Input plus output tokens of all LLM calls
+    # of one investigation; when reached, the agent must write its report.
+    investigation_token_budget: int = 60_000
+    # Output cap per LLM call, and Sarvam's reasoning effort, as for summaries.
+    investigation_max_output_tokens: int = 8_192
+    investigation_reasoning_effort: str = "low"
+
     model_config = SettingsConfigDict(
         env_file=ENV_FILE,
         env_file_encoding="utf-8",

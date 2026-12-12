@@ -1,24 +1,24 @@
 """State of the LangGraph investigation agent."""
 
+from operator import add
 from typing import Annotated, TypedDict
 
 from langchain_core.messages import BaseMessage
 from langgraph.graph.message import add_messages
 
+from incidentops_api.schemas.investigation import InvestigationReport, StopReason
 
-class InvestigationState(TypedDict):
+
+class InvestigationState(TypedDict, total=False):
     """State passed between the nodes of the investigation graph.
 
-    ``messages`` uses LangGraph's ``add_messages`` reducer: nodes return new
-    messages, which are appended instead of replacing the list. The other keys
-    are carried unchanged; the current graph reads only ``messages``.
+    A run starts with ``messages`` only. ``tokens_used`` (input plus output)
+    and ``llm_calls`` add up over the run; the limits are enforced on them.
+    ``report`` and ``stop_reason`` are set by the last node.
     """
 
     messages: Annotated[list[BaseMessage], add_messages]
-
-    investigation_id: str
-    incident_id: str
-    incident_context: dict
-
-    evidence: list[dict]
-    final_report: dict | None
+    tokens_used: Annotated[int, add]
+    llm_calls: Annotated[int, add]
+    report: InvestigationReport
+    stop_reason: StopReason

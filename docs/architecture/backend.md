@@ -11,7 +11,8 @@ backend/src/incidentops_api/
 ├── models.py          # SQLAlchemy ORM models (see data-model.md)
 ├── schemas/           # Pydantic v2 request/response models: incident, event, investigation, repository
 ├── services/
-│   ├── investigation_service.py  # rule-based run_investigation()
+│   ├── investigation_service.py  # background agent run: claim, run, store report
+│   ├── investigation_context.py  # what the agent may read; caps, evidence check
 │   ├── telemetry_service.py      # stack-frame normalization, incident fingerprint
 │   ├── ingestion_service.py      # background repository → graph ingestion
 │   ├── step_recorder.py          # StepRecorder: LLM/tool calls → agent_steps
@@ -21,11 +22,11 @@ backend/src/incidentops_api/
 │   ├── config.py      # Settings (pydantic-settings), get_settings()
 │   ├── logging.py     # JSON log formatter
 │   ├── neo4j.py       # Neo4jConnection singleton (async driver)
-│   └── llm.py         # get_llm(): Sarvam / OpenAI chat models   [not integrated]
+│   └── llm.py         # get_llm(): Sarvam / OpenAI chat models
 ├── code_intelligence/ # Tree-sitter analysis (see code-intelligence.md); used by ingestion
 ├── graph/             # Neo4j knowledge graph: builder, writer, queries (see knowledge-graph.md)
-├── agents/            # LangGraph investigation agent                   [not integrated]
-└── tools/             # LangChain tools for agents                      [not integrated]
+├── agents/            # LangGraph investigation agent (see agentic-workflows.md)
+└── tools/             # LangChain tools for agents
 ```
 
 `__init__.py` defines a placeholder `main()` that prints a greeting (exposed as the `incidentops-api` script); it is not the server entry point.
@@ -44,8 +45,9 @@ All under `/api/v1` except health. Defined in `api.py` and `main.py`.
 | GET | `/incidents/{incident_id}/events` | Events linked to an incident |
 | POST | `/incidents/{incident_id}/investigations` | Create a `pending` investigation |
 | GET | `/incidents/{incident_id}/investigations` | List investigations |
-| POST | `/investigations/{investigation_id}/run` | Run rule-based investigation synchronously |
-| GET | `/investigations/{investigation_id}/steps` | Trace: LLM and tool calls in start order, with tokens, cost, latency and error. 404 if unknown; empty for rule-based runs |
+| GET | `/investigations/{investigation_id}` | Status, report (category, root cause, confidence, evidence, suggested actions), error, tokens, cost, latency. 404 if unknown |
+| POST | `/investigations/{investigation_id}/run` | 202: start the investigation agent in the background. 404 if unknown, 409 if not `pending`, 503 if no LLM is configured (the investigation stays `pending`) |
+| GET | `/investigations/{investigation_id}/steps` | Trace: LLM and tool calls in start order, with tokens, cost, latency and error. 404 if unknown |
 | POST | `/repositories/ingest` | 202: analyze the target repository (`EVIDENCE_REPO_PATH`, never a request parameter) and replace its Neo4j subgraph in the background. 503 if the path is not configured or Neo4j is unavailable |
 | GET | `/repositories/ingestions/{ingestion_id}` | Ingestion status (`pending`/`running`/`completed`/`failed`), `commit_sha`, `stats` (counts read back from Neo4j, the builder's `expected` counts, and `summaries`: counts, LLM calls, tokens, cost), `error` |
 | GET | `/health` | `healthy` (200), `degraded` when Neo4j is unavailable (200), `unhealthy` when PostgreSQL is down (503). Body: `status` plus per-dependency `dependencies` |
@@ -92,7 +94,9 @@ Order is kept: outermost first, so the last normalized frame is the innermost re
 
 ### Investigation run
 
-`run_investigation` (in `services/investigation_service.py`): loads the incident's events → adds an `event_summary` (or `missing_telemetry`) finding → groups 5xx events by `(route, status_code)` into `http_5xx` findings → calls `search_source_code` with the incident title, each event message and each route, deduplicates up to 20 matches into a `source_code_evidence` finding → sets `summary`, `root_cause = None`, `status = completed`. All in one request and one commit. Raises `LookupError` (→ 404) or `ValueError` for non-pending runs (→ 409).
+Plan Step 8 (`services/investigation_service.py`). The endpoint claims the investigation with one conditional update (`pending` → `running`, so a second request gets 409) and schedules `run_investigation` as a FastAPI background task, which: builds an `InvestigationContext` for the incident (with a `GraphQueryService`, or without one if Neo4j is down) → runs the agent with a `StepRecorder` ([agentic-workflows.md](agentic-workflows.md#investigation-agent)) → checks the cited evidence → stores the report and `completed`. Any exception, or a run longer than 15 minutes, sets `failed` with the error text; the task never raises. `tokens_total` and `cost_total` are summed from the run's `agent_steps`, also for failed runs.
+
+At startup, `fail_interrupted_investigations` marks investigations left `running` as `failed` with `interrupted`. This assumes one API process per database: a second one started against the same database would fail the first one's runs. If PostgreSQL is down at startup, the check is skipped and logged.
 
 ### Repository ingestion
 
@@ -100,7 +104,7 @@ Plan Step 5 (`services/ingestion_service.py`). The endpoint creates a `repositor
 
 ## Configuration
 
-`core/config.py` `Settings` reads the **repository-root** `.env` (path computed from the file location, so it works from any CWD). Fields: `app_name`, `environment`, `log_level`, `database_url`, `neo4j_uri`, `neo4j_username`, `neo4j_password` (SecretStr), `evidence_repo_path`, `llm_provider` (`sarvam`|`openai`), `llm_model`, `sarvam_api_key`, `openai_api_key`, `llm_input_cost_per_1k`, `llm_output_cost_per_1k` (USD, default 0). Extra variables are ignored. `get_settings()` is `lru_cache`d — tests override behaviour by monkeypatching module-level `get_settings` references.
+`core/config.py` `Settings` reads the **repository-root** `.env` (path computed from the file location, so it works from any CWD). Fields: `app_name`, `environment`, `log_level`, `database_url`, `neo4j_uri`, `neo4j_username`, `neo4j_password` (SecretStr), `evidence_repo_path`, `llm_provider` (`sarvam`|`openai`), `llm_model`, `sarvam_api_key`, `openai_api_key`, `llm_input_cost_per_1k`, `llm_output_cost_per_1k` (USD, default 0), and the `summary_*` and `investigation_*` settings [below](#new-settings). Extra variables are ignored. `get_settings()` is `lru_cache`d — tests override behaviour by monkeypatching module-level `get_settings` references.
 
 Settings are read at import time in `main.py` and `db/session.py` (engine is created on import).
 
@@ -118,8 +122,6 @@ Decided 2026-12-11 for [plan.md](../../plan.md). 📋 Not implemented.
 
 | Method | Path | Step | Purpose |
 |---|---|---|---|
-| POST | `/investigations/{id}/run` | 8 | Now starts the agent in the background and returns at once (202) |
-| GET | `/investigations/{id}` | 8 | Status and structured report |
 | POST | `/investigations/{id}/remediations` | 12 | Start the coding agent (automatic when the confidence gate passes) |
 | GET | `/remediations/{id}` | 12 | Diff, test results, status, PR URL |
 | GET | `/remediations/{id}/steps` | 12 | Coding agent trace |
@@ -133,7 +135,7 @@ Decided 2026-12-11 for [plan.md](../../plan.md). 📋 Not implemented.
 |---|---|---|
 | `LLM_INPUT_COST_PER_1K`, `LLM_OUTPUT_COST_PER_1K` | 1 ✅ | Cost calculation (`core/llm.py` `compute_cost`) |
 | `SUMMARIES_ENABLED` (default `true`), `SUMMARY_CONCURRENCY` (4), `SUMMARY_MAX_SOURCE_CHARS` (4,000) | 6 ✅ | LLM summaries during ingestion ([knowledge-graph.md](knowledge-graph.md#summaries-step-6)) |
-| `INVESTIGATION_TOKEN_BUDGET` | 8 | Token cap per investigation |
+| `INVESTIGATION_TOKEN_BUDGET` (default 60,000), `INVESTIGATION_MAX_OUTPUT_TOKENS` (8,192 per call, including reasoning), `INVESTIGATION_REASONING_EFFORT` (`low`, Sarvam only) | 8 ✅ | Limits of the investigation agent |
 | `PROMETHEUS_URL` | 9 | Lab Prometheus (default `http://localhost:9090`) |
 | `REMEDIATION_MIN_CONFIDENCE` | 9 | Confidence gate (default 0.7) |
 | `WORKSPACE_DIR` | 12 | Where remediation clones live (outside both repositories) |
@@ -144,8 +146,8 @@ Decided 2026-12-11 for [plan.md](../../plan.md). 📋 Not implemented.
 
 ### Background execution
 
-Investigations, ingestion and remediations run as in-process background tasks (no queue system). Ingestion does this since Step 5. Planned: on startup, rows left in `running` are marked `failed` with `interrupted` (not done yet; an ingestion interrupted by a restart stays `running`). Paused remediations are resumed from the LangGraph checkpoint. Neo4j becomes optional at startup (plan Step 0): intake works without it, and `/health` reports it as degraded.
+Investigations, ingestion and remediations run as in-process background tasks (no queue system). Ingestion does this since Step 5, investigations since Step 8. On startup, investigations left in `running` are marked `failed` with `interrupted`; ingestions are not yet, so one interrupted by a restart stays `running`. Paused remediations are resumed from the LangGraph checkpoint. Neo4j becomes optional at startup (plan Step 0): intake works without it, and `/health` reports it as degraded.
 
 ## Known backend issues
 
-Tracked in [project-status.md](../project-status.md#known-bugs-and-technical-debt). Most relevant here: blocking DB call in async `/health`; synchronous investigations; `running` status never committed and `failed` never set; no auth.
+Tracked in [project-status.md](../project-status.md#known-bugs-and-technical-debt). Most relevant here: interrupted ingestions stay `running`; no auth.

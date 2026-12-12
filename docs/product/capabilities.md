@@ -1,6 +1,6 @@
 # Capabilities vs Implementation
 
-Maps README capabilities ([requirements](requirements.md) IDs) to the code as of **2026-12-11**. Legend: ✅ implemented and verified · ⚠️ partial · 🔌 present but not integrated · 📋 planned, not implemented · 🐞 known issue. Bugs and verification details: [project-status.md](../project-status.md). Which requirements are in the MVP: [requirements.md](requirements.md) (Scope column); build order: [plan.md](../../plan.md).
+Maps README capabilities ([requirements](requirements.md) IDs) to the code as of **2026-12-12**. Legend: ✅ implemented and verified · ⚠️ partial · 🔌 present but not integrated · 📋 planned, not implemented · 🐞 known issue. Bugs and verification details: [project-status.md](../project-status.md). Which requirements are in the MVP: [requirements.md](requirements.md) (Scope column); build order: [plan.md](../../plan.md).
 
 ## Codebase intelligence
 
@@ -32,16 +32,15 @@ Maps README capabilities ([requirements](requirements.md) IDs) to the code as of
 | INV-1 | Telemetry event ingestion with 5xx → incident grouping | ✅ | `POST /api/v1/events`; `incidentops-lab` posts 5xx events here |
 | INV-1 | Exception type, message and stack frames on error events | ✅ | Lab sends them for unhandled exceptions; `services/telemetry_service.py` normalizes frames to repo-relative paths and adds the exception type to the fingerprint (plan Step 4) |
 | INV-1 | Traces, metrics, logs | 📋 | Lab runs Prometheus/Jaeger/Grafana; IncidentOps reads none |
-| INV-2 | Runtime-to-code correlation | ⚠️ | Parser maps FastAPI routes to handlers (in memory); not yet used by investigations, no graph |
-| INV-3 | Code context retrieval | ⚠️ | Grep-based only; in practice returns no matches for real incident text |
-| INV-4 | Root-cause hypotheses | 📋 | `root_cause` is always `None` |
-| INV-5 | Rule-based investigation run | ✅ | `services/investigation_service.py` `run_investigation` (synchronous) |
-| INV-5 | LangGraph agent with tools | 🔌 | `agents/investigation_agent.py` builds a graph that nothing invokes |
+| INV-2 | Runtime-to-code correlation | ✅ | Stack frame → graph symbol → callers/callees (`find_symbols_for_frames`, `get_neighbors`; plan Step 8). Events without frames depend on symbol search |
+| INV-3 | Code context retrieval | ✅ | `services/investigation_context.py`: overviews first, source per symbol, grep as fallback (plan Step 8) |
+| INV-4 | Root-cause hypotheses | ⚠️ | One root cause per report, with confidence and evidence whose references the backend checks. Alternative hypotheses are not stored. Correct on both planted bugs tried (2026-12-12); evals in Step 10 |
+| INV-5 | LangGraph agent with tools | ✅ | `agents/investigation_agent.py`, 7 read-only tools, run in the background by `services/investigation_service.py` (plan Step 8). Replaced the rule-based run |
 | INV-6 | Evaluate / refine hypotheses | 📋 | |
-| INV-7 | Structured reports / remediation recommendations | ⚠️ | Findings are an untyped JSON list; no recommendations |
-| INV-8 | Code / infrastructure / configuration classification | 📋 | plan Steps 8–9 |
+| INV-7 | Structured reports / remediation recommendations | ✅ | `InvestigationReport`: category, root cause, confidence, evidence, suggested actions |
+| INV-8 | Code / infrastructure / configuration classification | ⚠️ | In the report; only `code` incidents checked live. Metrics follow in plan Step 9 |
 | INV-9 | Confidence gate before remediation | 📋 | plan Step 9 |
-| INV-10 | Token budget per investigation | 📋 | plan Step 8 |
+| INV-10 | Token budget per investigation | ✅ | `INVESTIGATION_TOKEN_BUDGET`, enforced in the agent graph |
 
 ## Code remediation
 
@@ -57,18 +56,18 @@ Maps README capabilities ([requirements](requirements.md) IDs) to the code as of
 |---|---|---|---|
 | KG-* | Neo4j service and driver | ✅ | `docker-compose.yml`, `core/neo4j.py`; optional at startup (app runs degraded without it) |
 | KG-1…3 | Schema, constraints, writes, provenance on edges | ✅ | Plan Step 5; [knowledge-graph.md](../architecture/knowledge-graph.md). Static facts only (`source: "static"`); unresolved calls are not edges |
-| KG-4…6 | Incident links, AI-inferred facts, revisions | ⚠️ | AI-inferred summaries on nodes, marked `summary_source: "llm"` with model and source hash (Step 6). Incidents stay in Postgres and reference symbol IDs (Step 8); revisions deferred |
+| KG-4…6 | Incident links, AI-inferred facts, revisions | ⚠️ | AI-inferred summaries on nodes, marked `summary_source: "llm"` with model and source hash (Step 6). Incidents stay in Postgres and reference symbol IDs in report evidence; revisions deferred |
 
 ## Agent execution and HITL
 
 | Req | Capability | Status | Where / notes |
 |---|---|---|---|
-| HITL-1 | Controlled tool execution | 🔌 | One tool (`tools/source_code_tools.py` `search_repository`) bound to the unused agent |
-| HITL-2 | Timeouts / retries / failure handling | 📋 | Investigation `failed` status exists in schema but is never set |
+| HITL-1 | Controlled tool execution | ✅ | Investigation tools are read-only, bound to one incident and size-capped in `InvestigationContext` |
+| HITL-2 | Timeouts / retries / failure handling | ✅ | Investigations: LLM retries, run timeout, `failed` with error, interrupted runs marked at startup (plan Step 8). Ingestions lack the startup cleanup |
 | HITL-3 | State persistence and recovery | 📋 | No LangGraph checkpointer |
 | HITL-4…6 | Human review, approval checkpoints, audit | 📋 | No tables or APIs for approvals. Execution history exists in `agent_steps` (NFR-5) |
-| NFR-5 | LLM and tool calls inspectable (tokens, cost, latency, errors) | ✅ | Plan Step 7, `services/step_recorder.py` → `agent_steps`, `GET /api/v1/investigations/{id}/steps`. Used by ingestion summaries; investigations have no steps until the agent runs them (Step 8) |
-| NFR-6 | LLM provider abstraction | 🔌 | `core/llm.py` `get_llm()` (Sarvam, OpenAI) and `compute_cost()`. Not called by any API. Sarvam tool calling, structured output and token usage verified live on 2026-12-11 (`tests/test_llm.py --live`) |
+| NFR-5 | LLM and tool calls inspectable (tokens, cost, latency, errors) | ✅ | Plan Step 7, `services/step_recorder.py` → `agent_steps`, `GET /api/v1/investigations/{id}/steps`. Used by ingestion summaries and investigations |
+| NFR-6 | LLM provider abstraction | ✅ | `core/llm.py` `get_llm()` (Sarvam, OpenAI) and `compute_cost()`. Used by summaries and investigations. Sarvam tool calling, structured output and token usage verified live on 2026-12-11 (`tests/test_llm.py --live`) |
 
 ## Evaluation and metrics
 

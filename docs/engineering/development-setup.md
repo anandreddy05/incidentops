@@ -24,9 +24,10 @@ Copy `.env.example` to `.env` at the **repository root** (both Compose and `core
 | `NEO4J_PASSWORD` | backend; Compose healthcheck | Must match `NEO4J_AUTH`. If unset, the app starts without the graph and `/health` reports `degraded` |
 | `NEO4J_URI`, `NEO4J_USERNAME` | backend | Optional; defaults `bolt://localhost:7687`, `neo4j` |
 | `EVIDENCE_REPO_PATH` | `evidence_service` | Absolute path to the target repository, for example a local `incidentops-lab` checkout |
-| `LLM_PROVIDER`, `LLM_MODEL`, `SARVAM_API_KEY`, `OPENAI_API_KEY` | `core/llm.py` | Used by ingestion for code summaries (without a key, only docstrings are used) and later by the agents |
+| `LLM_PROVIDER`, `LLM_MODEL`, `SARVAM_API_KEY`, `OPENAI_API_KEY` | `core/llm.py` | Used by ingestion for code summaries (without a key, only docstrings are used) and by the investigation agent (without a key, starting one returns 503) |
 | `SUMMARIES_ENABLED`, `SUMMARY_CONCURRENCY`, `SUMMARY_MAX_SOURCE_CHARS` | `ingestion_service`, `summary_service` | Optional; defaults `true`, 4, 4000 |
-| *Planned:* cost, budget, Prometheus, workspace and GitHub settings | MVP steps 1–13 | Listed in [backend.md](../architecture/backend.md#new-settings); add each to `.env.example` in the step that introduces it |
+| `INVESTIGATION_TOKEN_BUDGET`, `INVESTIGATION_MAX_OUTPUT_TOKENS`, `INVESTIGATION_REASONING_EFFORT` | investigation agent | Optional; defaults 60000, 8192, `low` |
+| *Planned:* Prometheus, workspace and GitHub settings | MVP steps 1–13 | Listed in [backend.md](../architecture/backend.md#new-settings); add each to `.env.example` in the step that introduces it |
 
 ## Commands
 

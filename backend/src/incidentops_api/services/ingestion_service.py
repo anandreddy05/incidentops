@@ -113,12 +113,9 @@ async def summarize_graph(
         except (ValueError, ImportError) as exc:
             reason = f"LLM unavailable: {type(exc).__name__}: {exc}"
         else:
-            options: dict[str, object] = {"max_tokens": settings.summary_max_tokens}
-            if (
-                settings.llm_provider.lower() == "sarvam"
-                and settings.summary_reasoning_effort
-            ):
-                options["reasoning_effort"] = settings.summary_reasoning_effort
+            options = llm_module.call_options(
+                settings.summary_max_tokens, settings.summary_reasoning_effort
+            )
             recorder = StepRecorder(session_factory, RUN_SUMMARY, ingestion_id)
             llm = llm.bind(**options).with_config(callbacks=[recorder])
 

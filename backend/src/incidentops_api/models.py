@@ -128,10 +128,11 @@ class TelemetryEvent(Base):
 class Investigation(Base):
     """One analysis run of an incident, and its result.
 
-    Created ``pending``. The rule-based run sets ``running`` and then
-    ``completed`` within one transaction, so only ``pending`` and ``completed``
-    are ever committed; the current code never produces ``failed``. Deleted with
-    its incident (``ON DELETE CASCADE``).
+    Created ``pending``, ``running`` while the agent works, then ``completed``
+    with the report or ``failed`` with ``error``; runs cut off by a restart
+    become ``failed`` with ``interrupted`` at the next startup. ``summary`` and
+    ``findings`` were written by the rule-based runs that preceded the agent.
+    Deleted with its incident (``ON DELETE CASCADE``).
     """
 
     __tablename__ = "investigations"
@@ -166,6 +167,18 @@ class Investigation(Base):
         nullable=True,
     )
 
+    # "code", "infrastructure", "configuration" or "unknown".
+    category: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # ``StoredReport``: evidence, suggested actions and why the agent stopped.
+    report: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # Sums over the run's ``agent_steps``; latency is the whole run's duration.
+    tokens_total: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cost_total: Mapped[float | None] = mapped_column(Float, nullable=True)
+    latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
     findings: Mapped[list] = mapped_column(
         JSON,
         nullable=False,
@@ -185,6 +198,13 @@ class Investigation(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
+        nullable=False,
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
         nullable=False,
     )
 
