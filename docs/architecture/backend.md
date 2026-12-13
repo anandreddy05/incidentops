@@ -24,7 +24,7 @@ backend/src/incidentops_api/
 │   ├── ingestion_service.py      # background repository → graph ingestion
 │   ├── step_recorder.py          # StepRecorder: LLM/tool calls → agent_steps
 │   └── evidence_service.py       # search_source_code(): substring grep
-├── db/                # Base, engine/SessionLocal, get_db and get_session_factory dependencies
+├── db/                # Base, engine/SessionLocal, DatabaseSession and get_session_factory dependencies. A request's session is closed before its background tasks run
 ├── core/
 │   ├── config.py      # Settings (pydantic-settings), get_settings()
 │   ├── logging.py     # JSON log formatter

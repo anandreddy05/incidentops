@@ -22,7 +22,7 @@ Conventions observed in the existing code. Follow them unless a documented decis
 | Agents / tools | `agents/`, `tools/` | Tools are thin `@tool` wrappers around services. Prompts must not be the only safety control |
 | Config | `core/config.py` | Add fields to `Settings` and document them in [development-setup.md](development-setup.md#environment) and `.env.example` |
 
-Sessions come from the `get_db` dependency (`Annotated[Session, Depends(get_db)]`). Handlers are sync `def` because the engine is sync.
+Handlers take their session as `db: DatabaseSession` (`db/dependencies.py`). It is closed when the handler returns. A plain `Depends(get_db)` would stay open until the background tasks end, that is, for a whole agent run. Handlers are sync `def` because the engine is sync.
 
 ## Adding an API endpoint
 

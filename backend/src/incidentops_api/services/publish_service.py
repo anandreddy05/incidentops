@@ -241,7 +241,6 @@ class GitHubClient:
     ) -> None:
         self._repository = config.repository
         self._client = httpx.AsyncClient(
-            base_url=f"{API_URL}/repos/{config.repository}",
             headers={
                 "Accept": "application/vnd.github+json",
                 "Authorization": f"Bearer {config.token.get_secret_value()}",
@@ -259,7 +258,10 @@ class GitHubClient:
         await self._client.aclose()
 
     async def _request(self, method: str, path: str, **options: Any) -> Any:
-        response = await self._client.request(method, path, **options)
+        # Not httpx's `base_url`: it would end the repository's own URL in a
+        # slash, which GitHub answers with 404.
+        url = f"{API_URL}/repos/{self._repository}{path}"
+        response = await self._client.request(method, url, **options)
         if not response.is_success:
             try:
                 message = response.json()["message"]

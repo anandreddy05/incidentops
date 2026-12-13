@@ -4,7 +4,7 @@ remediations, metrics and repository ingestion.
 Handlers are synchronous, so FastAPI runs them in its thread pool, except
 ``ingest_repository`` and ``list_investigation_snippets``, which need the async
 Neo4j driver. Each request gets
-its own session from :func:`get_db` and commits explicitly.
+its own ``DatabaseSession`` and commits explicitly.
 """
 
 import uuid
@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from incidentops_api.core.config import get_settings
 from incidentops_api.core.llm import get_llm
 from incidentops_api.core.neo4j import neo4j_connection
-from incidentops_api.db.dependencies import get_db, get_session_factory
+from incidentops_api.db.dependencies import DatabaseSession, get_session_factory
 from incidentops_api.models import (
     AgentStep,
     Incident,
@@ -96,7 +96,7 @@ router = APIRouter(prefix="/api/v1", tags=["IncidentOps"])
 )
 def create_incident(
     incident_data: IncidentCreate,
-    db: Annotated[Session, Depends(get_db)],
+    db: DatabaseSession,
 ) -> Incident:
     """Create an incident manually. It has no fingerprint, so telemetry is never
     grouped into it.
@@ -110,7 +110,7 @@ def create_incident(
 
 @router.get("/incidents", response_model=list[IncidentResponse])
 def list_incidents(
-    db: Annotated[Session, Depends(get_db)],
+    db: DatabaseSession,
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     status_filter: str | None = None,
@@ -143,7 +143,7 @@ def list_incidents(
 @router.get("/incidents/{incident_id}", response_model=IncidentResponse)
 def get_incident(
     incident_id: uuid.UUID,
-    db: Annotated[Session, Depends(get_db)],
+    db: DatabaseSession,
 ) -> Incident:
     """Return one incident; ``404`` if it does not exist."""
     incident = db.get(Incident, incident_id)
@@ -161,7 +161,7 @@ def get_incident(
 def update_incident(
     incident_id: uuid.UUID,
     incident_data: IncidentUpdate,
-    db: Annotated[Session, Depends(get_db)],
+    db: DatabaseSession,
 ) -> Incident:
     """Change an incident's status; ``404`` if it does not exist.
 
@@ -191,7 +191,7 @@ def update_incident(
 def decide_incident(
     incident_id: uuid.UUID,
     decision: IncidentDecision,
-    db: Annotated[Session, Depends(get_db)],
+    db: DatabaseSession,
 ) -> Incident:
     """Record the human's decision: ``human`` fixes it, or ``agents`` may work on
     it. Starts nothing by itself.
@@ -222,7 +222,7 @@ def decide_incident(
 )
 def ingest_event(
     event_data: TelemetryEventCreate,
-    db: Annotated[Session, Depends(get_db)],
+    db: DatabaseSession,
 ) -> TelemetryEvent:
     """Store a telemetry event and, for server errors, group it into an incident.
 
@@ -311,7 +311,7 @@ def ingest_event(
 )
 def get_incident_events(
     incident_id: uuid.UUID,
-    db: Annotated[Session, Depends(get_db)],
+    db: DatabaseSession,
     limit: int = 20,
     offset: int = 0,
 ) -> list[TelemetryEvent]:
@@ -344,7 +344,7 @@ def get_incident_events(
 )
 def create_investigation(
     incident_id: uuid.UUID,
-    db: Annotated[Session, Depends(get_db)],
+    db: DatabaseSession,
 ) -> Investigation:
     """Create a ``pending`` investigation for an incident; ``404`` if the incident
     does not exist. It runs only when ``POST /investigations/{id}/run`` is
@@ -377,7 +377,7 @@ def create_investigation(
 )
 def list_investigations(
     incident_id: uuid.UUID,
-    db: Annotated[Session, Depends(get_db)],
+    db: DatabaseSession,
 ) -> list[Investigation]:
     """List an incident's investigations, newest first; ``404`` if the incident
     does not exist.
@@ -405,7 +405,7 @@ def list_investigations(
 )
 def get_investigation(
     investigation_id: uuid.UUID,
-    db: Annotated[Session, Depends(get_db)],
+    db: DatabaseSession,
 ) -> Investigation:
     """Return an investigation's status and report; ``404`` if it does not
     exist.
@@ -429,7 +429,7 @@ def get_investigation(
 def start_investigation(
     investigation_id: uuid.UUID,
     background_tasks: BackgroundTasks,
-    db: Annotated[Session, Depends(get_db)],
+    db: DatabaseSession,
     session_factory: Annotated[sessionmaker[Session], Depends(get_session_factory)],
 ) -> Investigation:
     """Start the investigation agent in the background.
@@ -476,7 +476,7 @@ def start_investigation(
 )
 def list_investigation_steps(
     investigation_id: uuid.UUID,
-    db: Annotated[Session, Depends(get_db)],
+    db: DatabaseSession,
 ) -> list[AgentStep]:
     """Trace of an investigation: its LLM and tool calls, in the order they
     started; ``404`` if the investigation does not exist.
@@ -498,7 +498,7 @@ def list_investigation_steps(
 )
 async def list_investigation_snippets(
     investigation_id: uuid.UUID,
-    db: Annotated[Session, Depends(get_db)],
+    db: DatabaseSession,
 ) -> list[CodeSnippet]:
     """Source of the function to change and of the code cited as evidence.
 
@@ -536,7 +536,7 @@ async def list_investigation_snippets(
 def start_remediation(
     investigation_id: uuid.UUID,
     background_tasks: BackgroundTasks,
-    db: Annotated[Session, Depends(get_db)],
+    db: DatabaseSession,
     session_factory: Annotated[sessionmaker[Session], Depends(get_session_factory)],
 ) -> Remediation:
     """Start the coding agent on a code defect, in the background.
@@ -581,7 +581,7 @@ def start_remediation(
 )
 def list_investigation_remediations(
     investigation_id: uuid.UUID,
-    db: Annotated[Session, Depends(get_db)],
+    db: DatabaseSession,
 ) -> list[Remediation]:
     """List an investigation's remediations, newest first; ``404`` if the
     investigation does not exist.
@@ -598,7 +598,7 @@ def list_investigation_remediations(
 @router.get("/remediations/{remediation_id}", response_model=RemediationResponse)
 def get_remediation(
     remediation_id: uuid.UUID,
-    db: Annotated[Session, Depends(get_db)],
+    db: DatabaseSession,
 ) -> Remediation:
     """Return a remediation's status, diff and test results; ``404`` if it does
     not exist.
@@ -622,7 +622,7 @@ def get_remediation(
 def approve_remediation(
     remediation_id: uuid.UUID,
     background_tasks: BackgroundTasks,
-    db: Annotated[Session, Depends(get_db)],
+    db: DatabaseSession,
     session_factory: Annotated[sessionmaker[Session], Depends(get_session_factory)],
     body: FixApproval | None = None,
 ) -> Remediation:
@@ -670,7 +670,7 @@ def approve_remediation(
 def reject_remediation(
     remediation_id: uuid.UUID,
     background_tasks: BackgroundTasks,
-    db: Annotated[Session, Depends(get_db)],
+    db: DatabaseSession,
     session_factory: Annotated[sessionmaker[Session], Depends(get_session_factory)],
     body: FixRejection | None = None,
 ) -> Remediation:
@@ -723,7 +723,7 @@ def reject_remediation(
 )
 def list_remediation_steps(
     remediation_id: uuid.UUID,
-    db: Annotated[Session, Depends(get_db)],
+    db: DatabaseSession,
 ) -> list[AgentStep]:
     """Trace of a remediation: its LLM and tool calls, in the order they
     started; ``404`` if the remediation does not exist.
@@ -739,7 +739,7 @@ def list_remediation_steps(
 
 @router.get("/metrics/summary", response_model=MetricsSummaryResponse)
 def get_metrics_summary(
-    db: Annotated[Session, Depends(get_db)],
+    db: DatabaseSession,
 ) -> MetricsSummaryResponse:
     """Outcomes, tokens, cost and latency over all investigations."""
     return summarize_investigations(db)
@@ -752,7 +752,7 @@ def get_metrics_summary(
 )
 async def ingest_repository(
     background_tasks: BackgroundTasks,
-    db: Annotated[Session, Depends(get_db)],
+    db: DatabaseSession,
     session_factory: Annotated[sessionmaker[Session], Depends(get_session_factory)],
 ) -> RepositoryIngestion:
     """Analyze the configured target repository (`EVIDENCE_REPO_PATH`) and
@@ -809,7 +809,7 @@ async def ingest_repository(
 )
 def get_ingestion(
     ingestion_id: uuid.UUID,
-    db: Annotated[Session, Depends(get_db)],
+    db: DatabaseSession,
 ) -> RepositoryIngestion:
     """Return the status and stats of one ingestion run; ``404`` if unknown."""
     ingestion = db.get(RepositoryIngestion, ingestion_id)

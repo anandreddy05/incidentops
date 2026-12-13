@@ -184,7 +184,7 @@ flowchart LR
 
 ### Human approval
 
-Implemented in plan Step 13. A pull request on the real GitHub is not verified yet ([plan.md](../../plan.md)). `services/review_service.py` records the decisions, `services/publish_service.py` publishes.
+Implemented in plan Step 13. Verified on the real GitHub on 2026-12-13, one pull request ([plan.md](../../plan.md)). `services/review_service.py` records the decisions, `services/publish_service.py` publishes.
 
 ```mermaid
 stateDiagram-v2
@@ -199,7 +199,7 @@ stateDiagram-v2
     revising --> failed
 ```
 
-**Pause.** With passing tests the graph stops at `interrupt` in its `review` node. The conversation is stored by `core/checkpoints.py`, LangGraph's Postgres checkpointer with the remediation ID as thread, and the files are in the workspace, so a paused fix survives a restart. `ThreadedPostgresSaver` runs the synchronous saver in threads, because the asynchronous one does not work on uvicorn's event loop on Windows. The saved state contains every file the agent read; it is deleted when the fix is published, rejected for good or failed.
+**Pause.** With passing tests the graph stops at `interrupt` in its `review` node. The conversation is stored by `core/checkpoints.py`, LangGraph's Postgres checkpointer with the remediation ID as thread, and the files are in the workspace, so a paused fix survives a restart. `ThreadedPostgresSaver` runs the synchronous saver in threads, because the asynchronous one does not work on uvicorn's event loop on Windows. Creating the tables on the first run waits for every open transaction on the database to end, which is why request sessions are closed before background tasks run ([backend.md](backend.md)). The saved state contains every file the agent read; it is deleted when the fix is published, rejected for good or failed.
 
 **Decision.** Every decision is one row in `approvals`, committed together with the new status: decision, comment, actor (as the caller states it, there is no login) and the SHA-256 of the diff that was reviewed.
 

@@ -394,6 +394,23 @@ def test_running_an_investigation_is_followed_by_the_gate(
     assert calls == [("investigate", investigation_id), ("remediate", investigation_id)]
 
 
+def test_request_session_is_closed_before_the_agent_runs(
+    client, repository, script_llm, sessions, investigation_id, monkeypatch
+):
+    """An open transaction would block the checkpointer's first-time setup."""
+    script_llm()
+    in_use = []
+
+    async def run(*args):
+        in_use.append(sessions.kw["bind"].pool.checkedout())
+
+    monkeypatch.setattr(api, "run_remediation", run)
+
+    client.post(f"/api/v1/investigations/{investigation_id}/remediations")
+
+    assert in_use == [0]
+
+
 def test_interrupted_remediations_are_failed(repository, sessions, investigation_id):
     with sessions() as db:
         create_remediation(db, investigation_id)

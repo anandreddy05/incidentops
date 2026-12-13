@@ -65,7 +65,10 @@ class FakeGitHub:
 
     def __call__(self, request):
         self.requests.append(request)
-        path = request.url.path.removeprefix("/repos/owner/shop").rstrip("/")
+        path = request.url.path.removeprefix("/repos/owner/shop")
+        if path.endswith("/"):
+            # Like the real API, also for the repository itself.
+            return httpx.Response(404, json={"message": "Not Found"})
         if path == "":
             return httpx.Response(200, json={"default_branch": "main"})
         if path.startswith("/compare/"):
