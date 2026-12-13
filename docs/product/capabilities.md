@@ -52,7 +52,7 @@ Maps README capabilities ([requirements](requirements.md) IDs) to the code as of
 | REM-4 | Validation in an isolated clone | ⚠️ `services/workspace.py`: separate clone, the lab's whole suite. The tests run without an operating-system sandbox |
 | REM-5, REM-7 | Review, approval, revise on feedback | ✅ `services/review_service.py`, `POST /remediations/{id}/approve` and `/reject` (plan Step 13); at most 2 revisions. API only, buttons follow in Step 16 |
 | REM-6 | Regression test per fix | ✅ Required; must pass with the fix and fail without it, checked by the backend (plan Step 12) |
-| REM-8…9 | Branch + PR after approval; CI on the lab | ⚠️ `services/publish_service.py` (plan Step 13): `test_reviews.py`, and one real pull request on 2026-12-13. CI is Step 14 |
+| REM-8…9 | Branch + PR after approval; CI on the lab | ✅ `services/publish_service.py` (plan Step 13): `test_reviews.py`, and one real pull request on 2026-12-13. CI: workflow in the lab (plan Step 14), passed on that pull request. The dashboard links to the pull request but does not show the CI result |
 
 ## Knowledge graph
 

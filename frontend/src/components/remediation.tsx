@@ -124,6 +124,18 @@ export function RemediationCard({ investigation }: { investigation: Investigatio
               <Fact label="Branch">
                 <span className="font-mono text-sm break-all">{newest.branch}</span>
               </Fact>
+              {newest.pr_url && (
+                <Fact label="Pull request">
+                  <a
+                    href={newest.pr_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-accent break-all hover:underline"
+                  >
+                    {newest.pr_url.replace("https://github.com/", "")}
+                  </a>
+                </Fact>
+              )}
             </dl>
           )}
           {working && (
@@ -136,6 +148,12 @@ export function RemediationCard({ investigation }: { investigation: Investigatio
               The fix is ready for your review. Nothing was committed or pushed; the
               change is only in <span className="break-all">{newest.workspace_path}</span>
               .
+            </p>
+          )}
+          {newest?.status === "pr_opened" && (
+            <p>
+              The fix is published. Check the test run on the pull request; merging it is
+              up to you.
             </p>
           )}
           {newest?.error && <ErrorNote>{newest.error}</ErrorNote>}

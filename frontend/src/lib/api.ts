@@ -122,6 +122,7 @@ export type Remediation = {
     output: string;
   } | null;
   attempts: number;
+  pr_url: string | null;
   error: string | null;
   tokens_total: number | null;
   latency_ms: number | null;

@@ -8,7 +8,7 @@ The dashboard in `frontend/` (plan Step 11, ✅ 2026-12-12). Next.js 16 (App Rou
 |---|---|---|
 | `/` | Incidents with a status filter, 20 per page; marks those that need a decision | `GET /incidents` every 5 s |
 | `/incidents/[id]` | Status (editable), the decision ("Do you know this error?": **Let the agents handle it** or **I know it, I’ll fix it**), events with exception and stack trace, investigations | `GET /incidents/{id}`, `/events`, `/investigations` every 5 s |
-| `/investigations/[id]` | Status, classification (code defect or operational incident) and what happens next, confidence, usage, root cause, function to change, evidence with code, suggested actions, step timeline; for code defects the newest fix: status (review and publishing included), tests, diff, steps, start or retry; approve and reject follow in Step 16 | `GET /investigations/{id}` and `/steps` every 2 s while it runs, then `/snippets`; `/remediations` every 5 s, every 2 s while one runs |
+| `/investigations/[id]` | Status, classification (code defect or operational incident) and what happens next, confidence, usage, root cause, function to change, evidence with code, suggested actions, step timeline; for code defects the newest fix: status (review and publishing included), tests, diff, pull request link, steps, start or retry; approve and reject follow in Step 16 | `GET /investigations/{id}` and `/steps` every 2 s while it runs, then `/snippets`; `/remediations` every 5 s, every 2 s while one runs |
 | `/metrics` | Outcomes, categories, tokens, cost, latency | `GET /metrics/summary` every 10 s |
 
 ## Structure

@@ -268,12 +268,14 @@ After the first fix the full suite gave 375 passed, 2 skipped; after the second 
 
 **Decided:** approval does not resume the graph, because no agent work is left: the service publishes the stored diff and then deletes the agent's saved state. Only a rejection with a comment resumes it. Rejecting without a comment drops the fix for good. Reasons and the push rules: [agentic-workflows.md](docs/architecture/agentic-workflows.md#human-approval).
 
-### Step 14: CI on the lab ⬜
+### Step 14: CI on the lab ✅
 
-- [ ] **Lab change (owner):** GitHub Actions workflow that runs the lab test suite on pull requests (with a Postgres service container).
-- [ ] The remediation page shows the PR link (CI status optional).
+- [x] **Lab change (owner):** GitHub Actions workflow that runs the lab test suite on pull requests (with a Postgres service container).
+- [x] The remediation page shows the PR link (CI status optional).
 
 **Done when:** a PR opened by IncidentOps shows a CI run.
+
+**Verified 2026-12-13:** with the owner's approval, `.github/workflows/tests.yml` was pushed to the lab's `main` (commit `26180f8`) and [pull request 1](https://github.com/anandreddy05/incidentops-lab/pull/1), opened by IncidentOps in Step 13, was closed and reopened to start CI: [the run](https://github.com/anandreddy05/incidentops-lab/actions/runs/49096832020) passed in 41 s. Before the push, `actionlint` was clean and the same install and test commands ran in Linux containers with a throwaway Postgres: pull request 1 merged into `main` 49 passed, `main` with the planted bug 8 failed and 40 passed, the commit before the bug 48 passed. The first reopen started no run: it came one second before GitHub had rebuilt the merge commit with the new workflow; the second one did. Dashboard: the fix shows its pull request; lint, type check and build clean, link checked in Edge against a stub API, not a real run. The CI status is not shown.
 
 ### Step 15: Evals v2 ⬜
 
@@ -284,7 +286,7 @@ After the first fix the full suite gave 375 passed, 2 skipped; after the second 
 
 ### Step 16: Frontend v2 ⬜
 
-- [ ] Remediation view: Approve / Reject-with-comment, PR link. (Diff, test results and attempts are on the investigation page since the Step 12 follow-up.)
+- [ ] Remediation view: Approve / Reject-with-comment. (PR link since Step 14. Diff, test results and attempts are on the investigation page since the Step 12 follow-up.)
 - [x] Investigation page shows its remediation.
 
 **Done when:** the full flow, from error to PR, can be shown in the browser.

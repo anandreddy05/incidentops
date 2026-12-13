@@ -227,7 +227,7 @@ Decisions behind this:
 - *Token.* Git gets it through the environment, not the command line or a file, for `https://github.com/` only. Other credentials of the computer are not used.
 - *Mentions.* `@` in text from the model or telemetry is defused, so that `@app.get` in a pull request does not notify a stranger.
 
-It never merges and never deploys. CI on the pull request is plan Step 14.
+It never merges and never deploys. On the pull request, the lab's own GitHub Actions workflow runs its backend tests (plan Step 14). IncidentOps does not read the result: the person who merges does.
 
 ### Observability
 
