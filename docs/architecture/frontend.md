@@ -13,7 +13,7 @@ The dashboard in `frontend/` (plan Step 11, ✅ 2026-12-12). Next.js 16 (App Rou
 
 ## Review
 
-⚠️ Plan Step 16, not yet checked in a browser. `components/review.tsx`. Under the diff of a fix that is `awaiting_review`, a person can:
+✅ Plan Step 16, verified in a browser ([plan.md](../../plan.md)). `components/review.tsx`. Under the diff of a fix that is `awaiting_review`, a person can:
 
 | Button | Sends | Then |
 |---|---|---|

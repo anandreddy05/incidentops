@@ -32,7 +32,7 @@ uv run python -m evals.run             # evals; live LLM, costs money (see below
 | `test_investigations.py` | 21 | no | investigation API: background run, stored report and trace, failures, timeout, startup cleanup, confidence gate (fake LLM, graph and metrics) |
 | `test_investigation_agent.py` | 11 | no | agent graph with a scripted model: loop, token budget, step limit, tool errors, invalid reports, LLM retries |
 | `test_investigation_context.py` | 15 | no | what the tools can read: incident scope, size caps, metrics at the time of the incident, evidence checks |
-| `test_evals.py` | 18 | 2 `neo4j` tests | eval harness: scenarios, patched clone, scoring, naive tools, a full run with a fake LLM |
+| `test_evals.py` | 26 | 2 `neo4j` tests | eval harness: scenarios, patched clone, scoring, naive tools, checks of fixes, a full run with a fake LLM |
 | `test_dashboard_api.py` | 7 | no | `GET /investigations/{id}/snippets` (only verified symbols, missing code, no Neo4j) and `GET /metrics/summary` |
 | `test_workspace.py` | 30 | no (git) | The coding agent's clone: paths, test files, file limit, blank lines, diff, real pytest runs, timeout, environment |
 | `test_decisions.py` | 5 | no | Human decision on an incident: no agent starts without it, taking over, finished incidents |
@@ -74,12 +74,14 @@ Conventions: the suite never needs Docker (done in Step 0). Live LLM tests are m
 
 ## Evals
 
-✅ Investigation evals ([plan.md](../../plan.md) Step 10); 📋 remediation evals (Step 15). Evals measure agent quality, cost and latency; they are separate from pytest because they call the live LLM and cost money. They need Neo4j, an LLM key and `EVIDENCE_REPO_PATH` pointing at the lab checkout, but not Postgres or Prometheus.
+✅ Investigation evals ([plan.md](../../plan.md) Step 10); ✅ remediation evals (Step 15). Evals measure agent quality, cost and latency; they are separate from pytest because they call the live LLM and cost money. They need Neo4j, an LLM key and `EVIDENCE_REPO_PATH` pointing at the lab checkout, but not Postgres or Prometheus.
 
 ```bash
 uv run python -m evals.run                      # the real agent, one run per scenario
 uv run python -m evals.run --baseline naive     # the baseline
 uv run python -m evals.run --scenario database-down --repeat 3
+uv run python -m evals.run --fix --repeat 3     # code bugs only: the coding agent fixes them too
+uv run python -m evals.fixes                    # no LLM: are the hidden tests valid?
 ```
 
 ### Layout
@@ -90,13 +92,14 @@ backend/evals/
 ├── scenarios.py               # loading, faked Prometheus, patched clone of the lab
 ├── naive.py                   # tools and prompt of the baseline
 ├── scoring.py                 # right or wrong, scorecard
+├── fixes.py                   # runs the hidden and the existing tests on a fix
 ├── .cache/evals.db            # not in git: summary cache, incidents and traces of past runs
 ├── scenarios/<name>/
 │   ├── bug.patch              # applied to a temporary clone of incidentops-lab (code scenarios)
 │   ├── events.json            # telemetry posted to IncidentOps, with stack frames
 │   ├── metrics.json           # fixture data for the faked Prometheus tool
 │   ├── expected.json          # category, file, function
-│   └── hidden_test.py         # Step 15: never shown to the agent; checks the fix
+│   └── hidden_test.py         # code scenarios: never shown to the agent; checks the fix
 └── results/<timestamp>-<agent>.json   # scorecard, and every run with its report
 ```
 
@@ -116,6 +119,10 @@ In the last three code bugs the crash is not where the defect is.
 
 **How a run works.** For each scenario the runner clones the lab at a fixed commit (`LAB_COMMIT` in `scenarios.py`) to a temporary directory, applies the patch, ingests the clone into Neo4j under its own repository ID, passes the events to the handler of `POST /events`, and calls the production `run_investigation`. It deletes clone and subgraph afterwards. The lab checkout is only read. The clone's path does not contain the scenario name, so the agent cannot see it.
 
+**Fixes (`--fix`).** After every report that passes the confidence gate, the production `run_remediation` runs on the same clone, where the bug is committed. Its diff is then applied to a fresh clone, and the lab's existing tests and the hidden test run there. The hidden test is copied in only for that, and the agent's own tests are not run. Nothing is reviewed or pushed. It needs `uv` and `LAB_TEST_DATABASE_URL`; **the lab's tests delete all data in that database**. A throwaway container will do; use the address it listens on (`127.0.0.1`, not `localhost`), or every connection may first wait for IPv6. 18 runs take about 20 minutes. The results file is written after every scenario.
+
+**Hidden tests** repeat the failing request over HTTP and check cases next to it, such as a second customer, the last item in stock or a second page. They judge behaviour, so a fix in another place than `expected.json` names can pass.
+
 **Fixtures.** `events.json` was recorded on 2026-12-12 by sending requests to patched clones of the lab with a throwaway PostgreSQL that was really stopped, full or given the wrong password; only the paths in the frames were rewritten (to `/srv/incidentops-lab` and `/usr/lib`). `metrics.json` is handwritten. If the lab's code changes, patches and line numbers still match `LAB_COMMIT`; move it only together with newly recorded events.
 
 **Naive baseline.** The same agent graph, report, budget, incident events and metrics, but the only access to code is `grep_repository` and `read_file` (whole files). Its prompt differs in the "How to investigate" part only, because that part names the tools.
@@ -131,7 +138,7 @@ In the last three code bugs the crash is not where the defect is.
 | Tokens, cost, latency p50/p95 per investigation | 10 |
 | Same metrics for the **naive baseline** (only grep + whole-file reads) | 10 |
 | Fix success: hidden test passes; existing suite still passes | 15 |
-| Attempts and review rounds per fix; tokens, cost, latency per remediation | 15 |
+| Test runs per fix; tokens, cost, latency per remediation. No review rounds: nobody reviews in an eval | 15 |
 
 Headline numbers go into [project-status.md](../project-status.md) and, at the end, the README.
 
@@ -177,3 +184,26 @@ All on 2026-12-12, 27 runs per agent each. "Function" is the number of right fun
 - **Optional nested object:** Sarvam left it out and kept leaving it out when told it was missing, so runs with a good diagnosis failed. Fields the model must fill have to be flat and in the schema's `required` list.
 - **Symbol IDs:** the graph-guided agent often gave `<module>:<name>`, which the backend did not recognize; 7 of its 12 misses were this bug. In 4 runs, 2 per agent, the field was blank for the property `OrderItem.subtotal`.
 - In the final runs the first code evidence would have been right in 12 of 18 for both agents, so the field is the better pointer. Every function named there exists in the graph (`verified`).
+
+### Fixes
+
+2026-12-13, `sarvam-105b`, 6 code bugs × 3 runs, commit `6b49757`, file [`20261213T131500Z-fix.json`](../../backend/evals/results/20261213T131500Z-fix.json). Shares are out of all 18 runs:
+
+| | |
+|---|---|
+| Coding agent started (report passed the gate) | 18/18 |
+| Ready for review (own tests passed, regression test proven) | 15/18 (83%) |
+| **Fix success: hidden test passes** | **15/18 (83%)** |
+| Existing tests pass | 15/18 (83%) |
+| Given up, although the code passes both | 3 |
+| Test runs per fix, mean | 1.7 |
+| Tokens per fix, mean; p50 / p95 | 93,209; 85,174 / 254,977 |
+| Latency per fix, p50 / p95 | 36.2 s / 65.1 s |
+| Root cause of these runs: function | 17/18 |
+
+- **Every fix that reached the review was right**, and so was the code of the three that did not (`checkout-oversell` twice, `order-item-subtotal` once): the agent could not get its own regression test to pass in three runs.
+- **In two of those three the agent could not see why.** It gets the end of pytest's output, and the lab's captured logs push the failed assertion out of it. Leaving captured output out is the first thing to try; it has not been tried.
+- **The results vary a lot.** Four finished runs of the same agent within the hour before (one `login-unknown-email` as a trial, three `cart-missing-return` in a run that was cut off) all ended without a reviewable fix, although the code was right each time (the login fix was only read, not run against its hidden test). They are not in the table. With them it is 15 of 22. The cause is unknown; code and prompts were the same.
+- One `product-list-swapped-return` fix changed the endpoint instead of the service. It passes, but contradicts the service's return type: a human would have to notice that.
+- **Cost** at the prices above: about ₹18.7 for the 18 fixes (1,551,823 in / 125,947 out), without the investigations.
+- The limits of the investigation evals apply: few runs, planted one-line bugs, one small application.

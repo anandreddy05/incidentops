@@ -1,0 +1,2362 @@
+{
+  "agent": "fix",
+  "started_at": "2026-12-13T13:15:00+00:00",
+  "model": "sarvam/sarvam-105b",
+  "token_budget": 60000,
+  "remediation_token_budget": 250000,
+  "incidentops_commit": "6b49757",
+  "lab_commit": "b67aced",
+  "scenarios": "6/6",
+  "repeat": 3,
+  "scorecard": {
+    "runs": 18,
+    "failed": 0,
+    "category": {
+      "correct": 18,
+      "total": 18
+    },
+    "file": {
+      "correct": 17,
+      "total": 18
+    },
+    "function": {
+      "correct": 17,
+      "total": 18
+    },
+    "tokens_mean": 28132,
+    "tokens_p50": 28802,
+    "tokens_p95": 45650,
+    "input_tokens_total": 456852,
+    "output_tokens_total": 49521,
+    "cost_usd_total": 0.0,
+    "latency_ms_p50": 6700,
+    "latency_ms_p95": 15875,
+    "remediation": {
+      "started": {
+        "correct": 18,
+        "total": 18
+      },
+      "proposed": {
+        "correct": 15,
+        "total": 18
+      },
+      "hidden_test": {
+        "correct": 15,
+        "total": 18
+      },
+      "existing_suite": {
+        "correct": 15,
+        "total": 18
+      },
+      "given_up_but_right": 3,
+      "attempts_mean": 1.6666666666666667,
+      "tokens_mean": 93209,
+      "tokens_p50": 85174,
+      "tokens_p95": 254977,
+      "input_tokens_total": 1551823,
+      "output_tokens_total": 125947,
+      "cost_usd_total": 0.0,
+      "latency_ms_p50": 36191,
+      "latency_ms_p95": 65121
+    }
+  },
+  "runs": [
+    {
+      "scenario": "cart-missing-return",
+      "investigation_id": "50763221-5798-4622-bfe9-3d1b2528af99",
+      "status": "completed",
+      "expected": {
+        "category": "code",
+        "file": "backend/src/incidentops_lab_api/services/cart_service.py",
+        "function": "get_or_create_cart"
+      },
+      "category": "code",
+      "file": "backend/src/incidentops_lab_api/services/cart_service.py",
+      "function": "get_or_create_cart",
+      "category_correct": true,
+      "file_correct": true,
+      "function_correct": true,
+      "confidence": 0.95,
+      "root_cause": "In backend/src/incidentops_lab_api/services/cart_service.py, the function get_or_create_cart creates a new Cart object and commits/refreshes it when no existing cart is found, but it fails to return the cart object. The caller add_cart_item passes this None result into add_item_to_cart, which attempts to access cart.id on line 54, causing an AttributeError.",
+      "report": {
+        "function_to_change": {
+          "file": "backend/src/incidentops_lab_api/services/cart_service.py",
+          "function": "get_or_create_cart",
+          "symbol_id": "incidentops_lab_api.services.cart_service:get_or_create_cart",
+          "verified": true
+        },
+        "evidence": [
+          {
+            "kind": "event",
+            "note": "The exception was an AttributeError with message \"'NoneType' object has no attribute 'id'\", raised at line 54 in add_item_to_cart inside cart_service.py.",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": "dc06d44d-8b18-48d3-8394-cf117081a233",
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "add_item_to_cart line 54 accesses cart.id, which would fail if cart were None.",
+            "symbol_id": "incidentops_lab_api.services.cart_service:add_item_to_cart",
+            "file": "backend/src/incidentops_lab_api/services/cart_service.py",
+            "line": 54,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "get_or_create_cart creates a Cart, adds it, commits, and refreshes it, but has no return statement, so it returns None implicitly.",
+            "symbol_id": "incidentops_lab_api.services.cart_service:get_or_create_cart",
+            "file": "backend/src/incidentops_lab_api/services/cart_service.py",
+            "line": 33,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          }
+        ],
+        "suggested_actions": [
+          "Add a return cart statement at the end of get_or_create_cart in backend/src/incidentops_lab_api/services/cart_service.py after the await db.refresh(cart) call.",
+          "Verify by running the existing test suite or a manual test against POST /api/v1/cart/items to confirm the cart is created and returned correctly."
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 25880,
+      "output_tokens": 5081,
+      "cost_usd": 0.0,
+      "latency_ms": 11608,
+      "llm_calls": 7,
+      "tools": [
+        "get_incident_events",
+        "find_symbols_for_frames",
+        "read_symbol_source",
+        "read_symbol_source",
+        "search_symbols",
+        "read_symbol_source"
+      ],
+      "remediation": {
+        "remediation_id": "f758345b-427d-4861-97ca-7ab1ec1a05cf",
+        "status": "awaiting_review",
+        "error": null,
+        "suite_passed": true,
+        "hidden_passed": true,
+        "suite_tests": 48,
+        "hidden_tests": 3,
+        "output": null,
+        "attempts": 1,
+        "input_tokens": 58606,
+        "output_tokens": 6639,
+        "cost_usd": 0.0,
+        "latency_ms": 40033,
+        "llm_calls": 7,
+        "tools": [
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "run_tests",
+          "write_file",
+          "read_file",
+          "write_file",
+          "run_tests"
+        ],
+        "diff": "diff --git a/backend/src/incidentops_lab_api/services/cart_service.py b/backend/src/incidentops_lab_api/services/cart_service.py\nindex 4d3f4ce..02496a0 100644\n--- a/backend/src/incidentops_lab_api/services/cart_service.py\n+++ b/backend/src/incidentops_lab_api/services/cart_service.py\n@@ -31,6 +31,7 @@ async def get_or_create_cart(\n     db.add(cart)\n     await db.commit()\n     await db.refresh(cart)\n+    return cart\n \n \n async def add_item_to_cart(\ndiff --git a/backend/tests/test_cart_regression.py b/backend/tests/test_cart_regression.py\nnew file mode 100644\nindex 0000000..cc5b222\n--- /dev/null\n+++ b/backend/tests/test_cart_regression.py\n@@ -0,0 +1,52 @@\n+import uuid\n+\n+def create_customer_token(client, email=\"customer@example.com\"):\n+    client.post(\n+        \"/api/v1/auth/register\",\n+        json={\n+            \"email\": email,\n+            \"full_name\": \"Test Customer\",\n+            \"password\": \"CustomerPassword123!\",\n+        },\n+    )\n+    response = client.post(\n+        \"/api/v1/auth/login\",\n+        json={\n+            \"email\": email,\n+            \"password\": \"CustomerPassword123!\",\n+        },\n+    )\n+    return response.json()[\"access_token\"]\n+\n+def create_product(client, admin_token, stock_quantity=10):\n+    return client.post(\n+        \"/api/v1/products\",\n+        headers={\"Authorization\": f\"Bearer {admin_token}\"},\n+        json={\n+            \"name\": \"Gaming Laptop\",\n+            \"description\": \"High-performance gaming laptop\",\n+            \"sku\": \"LAPTOP-001\",\n+            \"price\": \"74999.99\",\n+            \"stock_quantity\": stock_quantity,\n+            \"category\": \"Electronics\",\n+        },\n+    )\n+\n+def test_add_cart_item_creates_cart_when_missing(client, admin_token):\n+    \"\"\"Regression: POST /api/v1/cart/items must create a cart if none exists.\"\"\"\n+    admin = admin_token()\n+    product_response = create_product(client, admin)\n+    product_id = product_response.json()[\"id\"]\n+    token = create_customer_token(client)\n+    response = client.post(\n+        \"/api/v1/cart/items\",\n+        headers={\"Authorization\": f\"Bearer {token}\"},\n+        json={\n+            \"product_id\": product_id,\n+            \"quantity\": 1,\n+        },\n+    )\n+    assert response.status_code == 200\n+    assert response.json()[\"total_items\"] == 1\n+    assert response.json()[\"total_price\"] == \"74999.99\"\n+    assert len(response.json()[\"items\"]) == 1\n",
+        "test_results": {
+          "passed": true,
+          "timed_out": false,
+          "exit_code": 0,
+          "tests": 49,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0,
+          "regression_tests": [
+            "backend/tests/test_cart_regression.py"
+          ],
+          "fails_without_fix": true,
+          "problem": null,
+          "output": ".................................................                        [100%]\n============================== warnings summary ===============================\n.venv\\Lib\\site-packages\\fastapi\\testclient.py:1\n  C:\\Users\\anand\\AppData\\Local\\Temp\\incidentops-evals-x4g0yf8m\\ws\\f758345b-427d-4861-97ca-7ab1ec1a05cf\\backend\\.venv\\Lib\\site-packages\\fastapi\\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.\n    from starlette.testclient import TestClient as TestClient  # noqa\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n49 passed, 1 warning in 4.98s",
+          "duration_ms": 13503
+        }
+      }
+    },
+    {
+      "scenario": "cart-missing-return",
+      "investigation_id": "9b019d7b-1c6a-4d95-b488-522bc73ec3ad",
+      "status": "completed",
+      "expected": {
+        "category": "code",
+        "file": "backend/src/incidentops_lab_api/services/cart_service.py",
+        "function": "get_or_create_cart"
+      },
+      "category": "code",
+      "file": "backend/src/incidentops_lab_api/services/cart_service.py",
+      "function": "get_or_create_cart",
+      "category_correct": true,
+      "file_correct": true,
+      "function_correct": true,
+      "confidence": 1.0,
+      "root_cause": "The function get_or_create_cart in backend/src/incidentops_lab_api/services/cart_service.py creates and commits a new Cart object when no existing cart is found, but it never returns the cart. As a result it returns None, which is passed to add_item_to_cart where cart.id is accessed, causing the AttributeError: 'NoneType' object has no attribute 'id'.",
+      "report": {
+        "function_to_change": {
+          "file": "backend/src/incidentops_lab_api/services/cart_service.py",
+          "function": "get_or_create_cart",
+          "symbol_id": "incidentops_lab_api.services.cart_service:get_or_create_cart",
+          "verified": true
+        },
+        "evidence": [
+          {
+            "kind": "code",
+            "note": "get_or_create_cart ends at line 33 without a return statement, so it returns None when creating a new cart",
+            "symbol_id": "incidentops_lab_api.services.cart_service:get_or_create_cart",
+            "file": "backend/src/incidentops_lab_api/services/cart_service.py",
+            "line": 33,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "add_item_to_cart accesses cart.id at line 54, which triggers the AttributeError when cart is None",
+            "symbol_id": "incidentops_lab_api.services.cart_service:add_item_to_cart",
+            "file": "backend/src/incidentops_lab_api/services/cart_service.py",
+            "line": 54,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          }
+        ],
+        "suggested_actions": [
+          "Add a 'return cart' statement at the end of get_or_create_cart in backend/src/incidentops_lab_api/services/cart_service.py",
+          "Test the POST /api/v1/cart/items endpoint to verify the fix"
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 26018,
+      "output_tokens": 2784,
+      "cost_usd": 0.0,
+      "latency_ms": 9718,
+      "llm_calls": 7,
+      "tools": [
+        "find_symbols_for_frames",
+        "get_incident_events",
+        "read_symbol_source",
+        "read_symbol_source",
+        "search_symbols",
+        "read_symbol_source"
+      ],
+      "remediation": {
+        "remediation_id": "766b2aa0-4d30-4713-9683-dfb72d9e3a98",
+        "status": "awaiting_review",
+        "error": null,
+        "suite_passed": true,
+        "hidden_passed": true,
+        "suite_tests": 48,
+        "hidden_tests": 3,
+        "output": null,
+        "attempts": 2,
+        "input_tokens": 63194,
+        "output_tokens": 4308,
+        "cost_usd": 0.0,
+        "latency_ms": 36191,
+        "llm_calls": 8,
+        "tools": [
+          "get_symbol_overview",
+          "read_file",
+          "read_file",
+          "read_file",
+          "write_file",
+          "read_file",
+          "write_file",
+          "run_tests",
+          "write_file",
+          "run_tests"
+        ],
+        "diff": "diff --git a/backend/src/incidentops_lab_api/services/cart_service.py b/backend/src/incidentops_lab_api/services/cart_service.py\nindex 4d3f4ce..02496a0 100644\n--- a/backend/src/incidentops_lab_api/services/cart_service.py\n+++ b/backend/src/incidentops_lab_api/services/cart_service.py\n@@ -31,6 +31,7 @@ async def get_or_create_cart(\n     db.add(cart)\n     await db.commit()\n     await db.refresh(cart)\n+    return cart\n \n \n async def add_item_to_cart(\ndiff --git a/backend/tests/test_cart_regression.py b/backend/tests/test_cart_regression.py\nnew file mode 100644\nindex 0000000..861e9a3\n--- /dev/null\n+++ b/backend/tests/test_cart_regression.py\n@@ -0,0 +1,49 @@\n+import uuid\n+\n+def create_product(client, token):\n+    return client.post(\n+        \"/api/v1/products\",\n+        headers={\"Authorization\": f\"Bearer {token}\"},\n+        json={\n+            \"name\": \"Gaming Laptop\",\n+            \"description\": \"High-performance gaming laptop\",\n+            \"sku\": \"LAPTOP-001\",\n+            \"price\": \"74999.99\",\n+            \"stock_quantity\": 10,\n+            \"category\": \"Electronics\",\n+        },\n+    )\n+\n+def create_customer_token(client):\n+    client.post(\n+        \"/api/v1/auth/register\",\n+        json={\n+            \"email\": \"customer@example.com\",\n+            \"full_name\": \"Test Customer\",\n+            \"password\": \"CustomerPassword123!\",\n+        },\n+    )\n+    response = client.post(\n+        \"/api/v1/auth/login\",\n+        json={\n+            \"email\": \"customer@example.com\",\n+            \"password\": \"CustomerPassword123!\",\n+        },\n+    )\n+    return response.json()[\"access_token\"]\n+\n+def test_add_item_to_cart_creates_cart_when_missing(client, admin_token):\n+    admin = admin_token()\n+    product_response = create_product(client, admin)\n+    product_id = product_response.json()[\"id\"]\n+    token = create_customer_token(client)\n+    headers = {\"Authorization\": f\"Bearer {token}\"}\n+    response = client.post(\n+        \"/api/v1/cart/items\",\n+        headers=headers,\n+        json={\"product_id\": product_id, \"quantity\": 1},\n+    )\n+    assert response.status_code == 200\n+    assert response.json()[\"total_items\"] == 1\n+    assert response.json()[\"total_price\"] == \"74999.99\"\n+    assert len(response.json()[\"items\"]) == 1\n",
+        "test_results": {
+          "passed": true,
+          "timed_out": false,
+          "exit_code": 0,
+          "tests": 49,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0,
+          "regression_tests": [
+            "backend/tests/test_cart_regression.py"
+          ],
+          "fails_without_fix": true,
+          "problem": null,
+          "output": ".................................................                        [100%]\n============================== warnings summary ===============================\n.venv\\Lib\\site-packages\\fastapi\\testclient.py:1\n  C:\\Users\\anand\\AppData\\Local\\Temp\\incidentops-evals-x4g0yf8m\\ws\\766b2aa0-4d30-4713-9683-dfb72d9e3a98\\backend\\.venv\\Lib\\site-packages\\fastapi\\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.\n    from starlette.testclient import TestClient as TestClient  # noqa\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n49 passed, 1 warning in 4.95s",
+          "duration_ms": 12926
+        }
+      }
+    },
+    {
+      "scenario": "cart-missing-return",
+      "investigation_id": "053fb329-bff0-47d5-9a88-26c840f63dfc",
+      "status": "completed",
+      "expected": {
+        "category": "code",
+        "file": "backend/src/incidentops_lab_api/services/cart_service.py",
+        "function": "get_or_create_cart"
+      },
+      "category": "code",
+      "file": "backend/src/incidentops_lab_api/services/cart_service.py",
+      "function": "get_or_create_cart",
+      "category_correct": true,
+      "file_correct": true,
+      "function_correct": true,
+      "confidence": 1.0,
+      "root_cause": "get_or_create_cart in backend/src/incidentops_lab_api/services/cart_service.py fails to return the newly created cart after creating, committing, and refreshing it. When the user's cart does not exist, the function reaches the end without an explicit return, so it returns None. add_item_to_cart then receives None as the cart argument and immediately tries to access cart.id, causing an AttributeError: 'NoneType' object has no attribute 'id'.",
+      "report": {
+        "function_to_change": {
+          "file": "backend/src/incidentops_lab_api/services/cart_service.py",
+          "function": "get_or_create_cart",
+          "symbol_id": "incidentops_lab_api.services.cart_service:get_or_create_cart",
+          "verified": true
+        },
+        "evidence": [
+          {
+            "kind": "code",
+            "note": "get_or_create_cart source shows no return statement after creating and refreshing a new cart (lines 30-33)",
+            "symbol_id": "incidentops_lab_api.services.cart_service:get_or_create_cart",
+            "file": "backend/src/incidentops_lab_api/services/cart_service.py",
+            "line": 33,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "add_item_to_cart source shows it accesses cart.id on line 54 without null-checking the cart argument",
+            "symbol_id": "incidentops_lab_api.services.cart_service:add_item_to_cart",
+            "file": "backend/src/incidentops_lab_api/services/cart_service.py",
+            "line": 54,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "event",
+            "note": "HTTP 500 error on POST /api/v1/cart/items with exception AttributeError: 'NoneType' object has no attribute 'id'",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": "b79cc1f1-57b2-43f6-8cfd-8e29f5896eb9",
+            "metric": null,
+            "verified": true,
+            "value": null
+          }
+        ],
+        "suggested_actions": [
+          "Add a return cart statement after await db.refresh(cart) in get_or_create_cart",
+          "Optionally add a null/None guard in add_item_to_cart before accessing cart.id to make the failure mode explicit"
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 37204,
+      "output_tokens": 3148,
+      "cost_usd": 0.0,
+      "latency_ms": 8313,
+      "llm_calls": 8,
+      "tools": [
+        "get_incident_events",
+        "find_symbols_for_frames",
+        "read_symbol_source",
+        "read_symbol_source",
+        "read_symbol_source",
+        "search_symbols",
+        "read_symbol_source"
+      ],
+      "remediation": {
+        "remediation_id": "a44bbc70-caf1-4698-9fa3-162e50fecbed",
+        "status": "awaiting_review",
+        "error": null,
+        "suite_passed": true,
+        "hidden_passed": true,
+        "suite_tests": 48,
+        "hidden_tests": 3,
+        "output": null,
+        "attempts": 2,
+        "input_tokens": 66546,
+        "output_tokens": 11563,
+        "cost_usd": 0.0,
+        "latency_ms": 50109,
+        "llm_calls": 8,
+        "tools": [
+          "read_symbol_source",
+          "read_symbol_source",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "write_file",
+          "write_file",
+          "run_tests",
+          "write_file",
+          "run_tests"
+        ],
+        "diff": "diff --git a/backend/src/incidentops_lab_api/services/cart_service.py b/backend/src/incidentops_lab_api/services/cart_service.py\nindex 4d3f4ce..02496a0 100644\n--- a/backend/src/incidentops_lab_api/services/cart_service.py\n+++ b/backend/src/incidentops_lab_api/services/cart_service.py\n@@ -31,6 +31,7 @@ async def get_or_create_cart(\n     db.add(cart)\n     await db.commit()\n     await db.refresh(cart)\n+    return cart\n \n \n async def add_item_to_cart(\ndiff --git a/backend/tests/test_cart_regression.py b/backend/tests/test_cart_regression.py\nnew file mode 100644\nindex 0000000..a8fccdb\n--- /dev/null\n+++ b/backend/tests/test_cart_regression.py\n@@ -0,0 +1,27 @@\n+import pytest\n+from uuid import uuid4\n+from incidentops_lab_api.services.cart_service import get_or_create_cart\n+from incidentops_lab_api.models.user import User\n+\n+@pytest.mark.asyncio\n+async def test_get_or_create_cart_returns_cart_when_missing(test_session_factory, test_engine):\n+    \"\"\"Regression test for incidentops-lab: HTTP 500 on POST /api/v1/cart/items.\n+    When get_or_create_cart creates a new cart, it must return it.\n+    Previously it fell through without a return statement, returning None,\n+    which caused add_item_to_cart to raise AttributeError: 'NoneType' object has no attribute 'id'.\n+    \"\"\"\n+    async with test_session_factory() as session:\n+        user = User(\n+            email=\"regress@example.com\",\n+            full_name=\"Regress User\",\n+            password_hash=\"hash\",\n+            role=\"customer\",\n+        )\n+        session.add(user)\n+        await session.commit()\n+        await session.refresh(user)\n+\n+        user_id = user.id\n+        cart = await get_or_create_cart(session, user_id)\n+        assert cart is not None, \"get_or_create_cart returned None for a new user\"\n+        assert cart.user_id == user_id\n",
+        "test_results": {
+          "passed": true,
+          "timed_out": false,
+          "exit_code": 0,
+          "tests": 49,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0,
+          "regression_tests": [
+            "backend/tests/test_cart_regression.py"
+          ],
+          "fails_without_fix": true,
+          "problem": null,
+          "output": ".................................................                        [100%]\n============================== warnings summary ===============================\n.venv\\Lib\\site-packages\\fastapi\\testclient.py:1\n  C:\\Users\\anand\\AppData\\Local\\Temp\\incidentops-evals-x4g0yf8m\\ws\\a44bbc70-caf1-4698-9fa3-162e50fecbed\\backend\\.venv\\Lib\\site-packages\\fastapi\\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.\n    from starlette.testclient import TestClient as TestClient  # noqa\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n49 passed, 1 warning in 4.83s",
+          "duration_ms": 12457
+        }
+      }
+    },
+    {
+      "scenario": "checkout-oversell",
+      "investigation_id": "42671105-66ce-48d8-a5a9-7be6b579c5c8",
+      "status": "completed",
+      "expected": {
+        "category": "code",
+        "file": "backend/src/incidentops_lab_api/services/order_service.py",
+        "function": "checkout"
+      },
+      "category": "code",
+      "file": "backend/src/incidentops_lab_api/services/order_service.py",
+      "function": "checkout",
+      "category_correct": true,
+      "file_correct": true,
+      "function_correct": true,
+      "confidence": 0.95,
+      "root_cause": "The checkout function in order_service.py deducts stock_quantity without checking that sufficient inventory exists, which can drive the value negative and violates the database check constraint ck_products_stock_nonnegative on commit.",
+      "report": {
+        "function_to_change": {
+          "file": "backend/src/incidentops_lab_api/services/order_service.py",
+          "function": "checkout",
+          "symbol_id": "incidentops_lab_api.services.order_service:checkout",
+          "verified": true
+        },
+        "evidence": [
+          {
+            "kind": "event",
+            "note": "IntegrityError with CheckViolation on products table for stock_quantity -1 during POST /api/v1/orders/checkout",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": "a7b9663f-8821-437a-98d8-98d8-1e6a477f5462",
+            "metric": null,
+            "verified": false,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "Stock is deducted unconditionally at line 106 without inventory validation",
+            "symbol_id": "incidentops_lab_api.services.order_service:checkout",
+            "file": "backend/src/incidentops_lab_api/services/order_service.py",
+            "line": 106,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          }
+        ],
+        "suggested_actions": [
+          "Add a pre-deduction check that product.stock_quantity >= cart_item.quantity for every item in the cart, and raise ValueError if not.",
+          "Consider adding a database-level retry with row-level locking or using a more robust inventory decrement operation (e.g., an UPDATE .. SET stock_quantity = stock_quantity - :qty WHERE id = :id AND stock_quantity >= :qty).",
+          "Write a unit/integration test that attempts to checkout with more quantity than available to prevent regression."
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 12988,
+      "output_tokens": 2641,
+      "cost_usd": 0.0,
+      "latency_ms": 7333,
+      "llm_calls": 4,
+      "tools": [
+        "get_incident_events",
+        "find_symbols_for_frames",
+        "read_symbol_source"
+      ],
+      "remediation": {
+        "remediation_id": "6afcf0db-bbfd-4666-84a2-700b0f58e48c",
+        "status": "failed",
+        "error": "The tests did not pass in 3 runs",
+        "suite_passed": true,
+        "hidden_passed": true,
+        "suite_tests": 48,
+        "hidden_tests": 2,
+        "output": null,
+        "attempts": 3,
+        "input_tokens": 135696,
+        "output_tokens": 11351,
+        "cost_usd": 0.0,
+        "latency_ms": 57205,
+        "llm_calls": 14,
+        "tools": [
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "run_tests",
+          "run_tests",
+          "read_file",
+          "run_tests",
+          "write_file",
+          "write_file",
+          "run_tests",
+          "read_file",
+          "write_file",
+          "run_tests",
+          "write_file",
+          "run_tests"
+        ],
+        "diff": "diff --git a/backend/src/incidentops_lab_api/services/order_service.py b/backend/src/incidentops_lab_api/services/order_service.py\nindex 86f4116..ae246dd 100644\n--- a/backend/src/incidentops_lab_api/services/order_service.py\n+++ b/backend/src/incidentops_lab_api/services/order_service.py\n@@ -52,6 +52,8 @@ async def checkout(\n \n             if product is None or not product.is_active:\n                 raise ValueError(f\"Product unavailable: {cart_item.product_id}\")\n+            if product.stock_quantity < cart_item.quantity:\n+                raise ValueError(\"Insufficient stock\")\n \n         # Calculate the total using database product prices.\n         total_amount = sum(\ndiff --git a/backend/tests/test_orders_regression.py b/backend/tests/test_orders_regression.py\nnew file mode 100644\nindex 0000000..364a963\n--- /dev/null\n+++ b/backend/tests/test_orders_regression.py\n@@ -0,0 +1,38 @@\n+from test_cart import create_customer_token, create_product\n+\n+def add_to_cart(client, token, product_id, quantity=1):\n+    return client.post(\n+        \"/api/v1/cart/items\",\n+        headers={\"Authorization\": f\"Bearer {token}\"},\n+        json={\n+            \"product_id\": product_id,\n+            \"quantity\": quantity,\n+        },\n+    )\n+\n+def test_checkout_rejects_more_than_available_stock(client, admin_token):\n+    admin = admin_token()\n+    token = create_customer_token(client)\n+    product_response = create_product(client, admin, stock_quantity=5)\n+    assert product_response.status_code == 201\n+    product = product_response.json()\n+    product_id = product[\"id\"]\n+    headers = {\"Authorization\": f\"Bearer {token}\"}\n+    # Add 10 to cart while stock is only 5.\n+    cart_response = add_to_cart(client, token, product_id, quantity=10)\n+    assert cart_response.status_code == 200\n+    # Try to checkout with 10 (exceeds stock)\n+    checkout_response = client.post(\n+        \"/api/v1/orders/checkout\",\n+        headers=headers,\n+    )\n+    assert checkout_response.status_code == 409\n+    assert \"Insufficient stock\" in checkout_response.json()[\"detail\"]\n+    # Cart must remain intact after the failed checkout.\n+    cart_after = client.get(\"/api/v1/cart\", headers=headers)\n+    assert cart_after.status_code == 200\n+    assert cart_after.json()[\"total_items\"] == 10\n+    # No stock should be deducted by the failed checkout.\n+    product_after = client.get(f\"/api/v1/products/{product_id}\")\n+    assert product_after.status_code == 200\n+    assert product_after.json()[\"stock_quantity\"] == 5\n",
+        "test_results": {
+          "passed": false,
+          "timed_out": false,
+          "exit_code": 1,
+          "tests": 49,
+          "failures": 1,
+          "errors": 0,
+          "skipped": 0,
+          "regression_tests": [
+            "backend/tests/test_orders_regression.py"
+          ],
+          "fails_without_fix": null,
+          "problem": "The test suite failed",
+          "output": "....................................F............                        [100%]\n================================== FAILURES ===================================\n_______________ test_checkout_rejects_more_than_available_stock _______________\ntests\\test_orders_regression.py:23: in test_checkout_rejects_more_than_available_stock\n    assert cart_response.status_code == 200\nE   assert 409 == 200\nE    +  where 409 = <Response [409 Conflict]>.status_code\n---------------------------- Captured stderr setup ----------------------------\n{\"timestamp\": \"2026-12-13T13:19:32.540478+00:00\", \"level\": \"INFO\", \"logger\": \"incidentops_lab_api.main\", \"message\": \"Application starting\", \"request_id\": \"-\"}\n----------------------------- Captured log setup ------------------------------\nINFO     incidentops_lab_api.main:main.py:36 Application starting\n---------------------------- Captured stderr call -----------------------------\n{\"timestamp\": \"2026-12-13T13:19:32.602362+00:00\", \"level\": \"INFO\", \"logger\": \"incidentops_lab_api.main\", \"message\": \"Request received: POST /api/v1/auth/register\", \"request_id\": \"254d03ec-9da2-4092-aafd-ba8a9e1271cf\"}\n{\"timestamp\": \"2026-12-13T13:19:32.658812+00:00\", \"level\": \"INFO\", \"logger\": \"incidentops_lab_api.main\", \"message\": \"Request completed: 201\", \"request_id\": \"254d03ec-9da2-4092-aafd-ba8a9e1271cf\", \"duration_ms\": 56.32}\n{\"timestamp\": \"2026-12-13T13:19:32.658812+00:00\", \"level\": \"INFO\", \"logger\": \"httpx\", \"message\": \"HTTP Request: POST http://testserver/api/v1/auth/register \\\"HTTP/1.1 201 Created\\\"\", \"request_id\": \"-\"}\n{\"timestamp\": \"2026-12-13T13:19:32.662008+00:00\", \"level\": \"INFO\", \"logger\": \"incidentops_lab_api.main\", \"message\": \"Request received: POST /api/v1/auth/login\", \"request_id\": \"40f37fcc-a98f-4374-9c54-a950d5c43637\"}\n{\"timestamp\": \"2026-12-13T13:19:32.705632+00:00\", \"level\": \"INFO\", \"logger\": \"incidentops_lab_api.main\", \"message\": \"Request completed: 200\", \"request_id\": \"40f37fcc-a98f-4374-9c54-a950d5c43637\", \"duration_ms\": 44.57}\n{\"timestamp\": \"2026-12-13T13:19:32.705632+00:00\", \"level\": \"INFO\", \"logger\": \"httpx\", \"message\": \"HTTP Request: POST http://testserver/api/v1/auth/login \\\"HTTP/1.1 200 OK\\\"\", \"request_id\": \"-\"}\n{\"timestamp\": \"2026-12-13T13:19:32.710698+00:00\", \"level\": \"INFO\", \"logger\": \"incidentops_lab_api.main\", \"message\": \"Request received: POST /api/v1/products\", \"request_id\": \"f86820b3-d518-4b16-bdad-b7dcea5f5d47\"}\n{\"timestamp\": \"2026-12-13T13:19:32.720848+00:00\", \"level\": \"INFO\", \"logger\": \"incidentops_lab_api.main\", \"message\": \"Request completed: 201\", \"request_id\": \"f86820b3-d518-4b16-bdad-b7dcea5f5d47\", \"duration_ms\": 9.91}\n{\"timestamp\": \"2026-12-13T13:19:32.720848+00:00\", \"level\": \"INFO\", \"logger\": \"httpx\", \"message\": \"HTTP Request: POST http://testserver/api/v1/products \\\"HTTP/1.1 201 Created\\\"\", \"request_id\": \"-\"}\n{\"timestamp\": \"2026-12-13T13:19:32.724068+00:00\", \"level\": \"INFO\", \"logger\": \"incidentops_lab_api.main\", \"message\": \"Request received: POST /api/v1/cart/items\", \"request_id\": \"7a587aaf-c79e-4a8f-9a28-e2ff1b0aec30\"}\n{\"timestamp\": \"2026-12-13T13:19:32.735470+00:00\", \"level\": \"INFO\", \"logger\": \"incidentops_lab_api.main\", \"message\": \"Request completed: 409\", \"request_id\": \"7a587aaf-c79e-4a8f-9a28-e2ff1b0aec30\", \"duration_ms\": 11.54}\n{\"timestamp\": \"2026-12-13T13:19:32.735983+00:00\", \"level\": \"INFO\", \"logger\": \"httpx\", \"message\": \"HTTP Request: POST http://testserver/api/v1/cart/items \\\"HTTP/1.1 409 Conflict\\\"\", \"request_id\": \"-\"}\n------------------------------ Captured log call ------------------------------\nINFO     incidentops_lab_api.main:main.py:79 Request received: POST /api/v1/auth/register\nINFO     incidentops_lab_api.main:main.py:120 Request completed: 201\nINFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/auth/register \"HTTP/1.1 201 Created\"\nINFO     incidentops_lab_api.main:main.py:79 Request received: POST /api/v1/auth/login\nINFO     incidentops_lab_api.main:main.py:120 Request completed: 200\nINFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/auth/login \"HTTP/1.1 200 OK\"\nINFO     incidentops_lab_api.main:main.py:79 Request received: POST /api/v1/products\nINFO     incidentops_lab_api.main:main.py:120 Request completed: 201\nINFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/products \"HTTP/1.1 201 Created\"\nINFO     incidentops_lab_api.main:main.py:79 Request received: POST /api/v1/cart/items\nINFO     incidentops_lab_api.main:main.py:120 Request completed: 409\nINFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/cart/items \"HTTP/1.1 409 Conflict\"\n-------------------------- Captured stderr teardown ---------------------------\n{\"timestamp\": \"2026-12-13T13:19:32.974432+00:00\", \"level\": \"INFO\", \"logger\": \"incidentops_lab_api.main\", \"message\": \"Application shutting down\", \"request_id\": \"-\"}\n---------------------------- Captured log teardown ----------------------------\nINFO     incidentops_lab_api.main:main.py:40 Application shutting down\n============================== warnings summary ===============================\n.venv\\Lib\\site-packages\\fastapi\\testclient.py:1\n  C:\\Users\\anand\\AppData\\Local\\Temp\\incidentops-evals-479ryics\\ws\\6afcf0db-bbfd-4666-84a2-700b0f58e48c\\backend\\.venv\\Lib\\site-packages\\fastapi\\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.\n    from starlette.testclient import TestClient as TestClient  # noqa\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nFAILED tests/test_orders_regression.py::test_checkout_rejects_more_than_available_stock\n1 failed, 48 passed, 1 warning in 5.25s",
+          "duration_ms": 8854
+        }
+      }
+    },
+    {
+      "scenario": "checkout-oversell",
+      "investigation_id": "47c9a51b-2890-4635-b14c-91a64b5a8974",
+      "status": "completed",
+      "expected": {
+        "category": "code",
+        "file": "backend/src/incidentops_lab_api/services/order_service.py",
+        "function": "checkout"
+      },
+      "category": "code",
+      "file": "backend/src/incidentops_lab_api/services/order_service.py",
+      "function": "checkout",
+      "category_correct": true,
+      "file_correct": true,
+      "function_correct": true,
+      "confidence": 0.95,
+      "root_cause": "In the checkout function of order_service.py, stock is deducted directly without validating that sufficient quantity exists, causing stock_quantity to become negative (-1) and violating the database check constraint ck_products_stock_nonnegative during commit.",
+      "report": {
+        "function_to_change": {
+          "file": "backend/src/incidentops_lab_api/services/order_service.py",
+          "function": "checkout",
+          "symbol_id": "incidentops_lab_api.services.order_service:checkout",
+          "verified": true
+        },
+        "evidence": [
+          {
+            "kind": "code",
+            "note": "The checkout function deducts stock with product.stock_quantity -= cart_item.quantity at line 106 without prior stock-availability validation, which produced a negative stock_quantity of -1 for product LAMP-1.",
+            "symbol_id": "incidentops_lab_api.services.order_service:checkout",
+            "file": "backend/src/incidentops_lab_api/services/order_service.py",
+            "line": 106,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "event",
+            "note": "The HTTP 500 event from POST /api/v1/orders/checkout shows a CheckViolation on products.stock_quantity being updated to -1, which is exactly the value produced by an unchecked subtraction.",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": "9cbc7bcc-7355-4022-ad61-a1a637a26a00",
+            "metric": null,
+            "verified": true,
+            "value": null
+          }
+        ],
+        "suggested_actions": [
+          "Add a validation loop before stock deduction to raise ValueError if product.stock_quantity < cart_item.quantity.",
+          "Consider wrapping the stock deduction and commit in a transaction with explicit stock-check query or using a database-level upsert with a WHERE clause to prevent negative stock.",
+          "Update tests to cover checkout with insufficient stock."
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 13097,
+      "output_tokens": 2104,
+      "cost_usd": 0.0,
+      "latency_ms": 5837,
+      "llm_calls": 4,
+      "tools": [
+        "find_symbols_for_frames",
+        "get_incident_events",
+        "read_symbol_source"
+      ],
+      "remediation": {
+        "remediation_id": "769b0da4-dd59-4bea-827f-df74d8b3f2c3",
+        "status": "failed",
+        "error": "The tests did not pass in 3 runs",
+        "suite_passed": true,
+        "hidden_passed": true,
+        "suite_tests": 48,
+        "hidden_tests": 2,
+        "output": null,
+        "attempts": 3,
+        "input_tokens": 241012,
+        "output_tokens": 13965,
+        "cost_usd": 0.0,
+        "latency_ms": 62031,
+        "llm_calls": 18,
+        "tools": [
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "run_tests",
+          "run_tests",
+          "read_file",
+          "write_file",
+          "write_file",
+          "run_tests",
+          "read_file",
+          "read_file",
+          "write_file",
+          "run_tests",
+          "read_file",
+          "read_file",
+          "run_tests",
+          "read_file",
+          "write_file",
+          "run_tests"
+        ],
+        "diff": "diff --git a/backend/src/incidentops_lab_api/services/order_service.py b/backend/src/incidentops_lab_api/services/order_service.py\nindex 86f4116..ae246dd 100644\n--- a/backend/src/incidentops_lab_api/services/order_service.py\n+++ b/backend/src/incidentops_lab_api/services/order_service.py\n@@ -52,6 +52,8 @@ async def checkout(\n \n             if product is None or not product.is_active:\n                 raise ValueError(f\"Product unavailable: {cart_item.product_id}\")\n+            if product.stock_quantity < cart_item.quantity:\n+                raise ValueError(\"Insufficient stock\")\n \n         # Calculate the total using database product prices.\n         total_amount = sum(\ndiff --git a/backend/tests/test_orders_insufficient_stock.py b/backend/tests/test_orders_insufficient_stock.py\nnew file mode 100644\nindex 0000000..fb52d16\n--- /dev/null\n+++ b/backend/tests/test_orders_insufficient_stock.py\n@@ -0,0 +1,33 @@\n+from decimal import Decimal\n+from test_cart import create_customer_token, create_product\n+def test_checkout_with_insufficient_stock_raises_409(client, admin_token):\n+    admin = admin_token()\n+    product_response = create_product(client, admin, stock_quantity=10)\n+    assert product_response.status_code == 201\n+    product = product_response.json()\n+    product_id = product[\"id\"]\n+    token = create_customer_token(client)\n+    headers = {\"Authorization\": f\"Bearer {token}\"}\n+    cart_response = client.post(\n+        \"/api/v1/cart/items\",\n+        headers=headers,\n+        json={\n+            \"product_id\": product_id,\n+            \"quantity\": 9,\n+        },\n+    )\n+    assert cart_response.status_code == 200\n+    checkout_response = client.post(\n+        \"/api/v1/orders/checkout\",\n+        headers=headers,\n+    )\n+    assert checkout_response.status_code == 409\n+    assert \"Insufficient stock\" in checkout_response.json()[\"detail\"]\n+    # Stock should remain unchanged after failed checkout.\n+    product_after = client.get(f\"/api/v1/products/{product_id}\")\n+    assert product_after.status_code == 200\n+    assert product_after.json()[\"stock_quantity\"] == 10\n+    # Cart must remain intact.\n+    cart_after = client.get(\"/api/v1/cart\", headers=headers)\n+    assert cart_after.status_code == 200\n+    assert cart_after.json()[\"total_items\"] == 9\n",
+        "test_results": {
+          "passed": false,
+          "timed_out": false,
+          "exit_code": 1,
+          "tests": 49,
+          "failures": 1,
+          "errors": 0,
+          "skipped": 0,
+          "regression_tests": [
+            "backend/tests/test_orders_insufficient_stock.py"
+          ],
+          "fails_without_fix": null,
+          "problem": "The test suite failed",
+          "output": ".main\", \"message\": \"Application starting\", \"request_id\": \"-\"}\n----------------------------- Captured log setup ------------------------------\nINFO     incidentops_lab_api.main:main.py:36 Application starting\n---------------------------- Captured stderr call -----------------------------\n{\"timestamp\": \"2026-12-13T13:20:54.889411+00:00\", \"level\": \"INFO\", \"logger\": \"incidentops_lab_api.main\", \"message\": \"Request received: POST /api/v1/products\", \"request_id\": \"b4323491-d52b-4372-bc81-edff0c6e02c8\"}\n{\"timestamp\": \"2026-12-13T13:20:54.898009+00:00\", \"level\": \"INFO\", \"logger\": \"incidentops_lab_api.main\", \"message\": \"Request completed: 201\", \"request_id\": \"b4323491-d52b-4372-bc81-edff0c6e02c8\", \"duration_ms\": 8.88}\n{\"timestamp\": \"2026-12-13T13:20:54.898588+00:00\", \"level\": \"INFO\", \"logger\": \"httpx\", \"message\": \"HTTP Request: POST http://testserver/api/v1/products \\\"HTTP/1.1 201 Created\\\"\", \"request_id\": \"-\"}\n{\"timestamp\": \"2026-12-13T13:20:54.901272+00:00\", \"level\": \"INFO\", \"logger\": \"incidentops_lab_api.main\", \"message\": \"Request received: POST /api/v1/auth/register\", \"request_id\": \"673fab3a-818f-461e-a06a-0746497f4a4a\"}\n{\"timestamp\": \"2026-12-13T13:20:54.949854+00:00\", \"level\": \"INFO\", \"logger\": \"incidentops_lab_api.main\", \"message\": \"Request completed: 201\", \"request_id\": \"673fab3a-818f-461e-a06a-0746497f4a4a\", \"duration_ms\": 48.14}\n{\"timestamp\": \"2026-12-13T13:20:54.950382+00:00\", \"level\": \"INFO\", \"logger\": \"httpx\", \"message\": \"HTTP Request: POST http://testserver/api/v1/auth/register \\\"HTTP/1.1 201 Created\\\"\", \"request_id\": \"-\"}\n{\"timestamp\": \"2026-12-13T13:20:54.952986+00:00\", \"level\": \"INFO\", \"logger\": \"incidentops_lab_api.main\", \"message\": \"Request received: POST /api/v1/auth/login\", \"request_id\": \"ee0fb09b-a9af-4823-ba61-6679630af79b\"}\n{\"timestamp\": \"2026-12-13T13:20:54.995616+00:00\", \"level\": \"INFO\", \"logger\": \"incidentops_lab_api.main\", \"message\": \"Request completed: 200\", \"request_id\": \"ee0fb09b-a9af-4823-ba61-6679630af79b\", \"duration_ms\": 43.87}\n{\"timestamp\": \"2026-12-13T13:20:54.995616+00:00\", \"level\": \"INFO\", \"logger\": \"httpx\", \"message\": \"HTTP Request: POST http://testserver/api/v1/auth/login \\\"HTTP/1.1 200 OK\\\"\", \"request_id\": \"-\"}\n{\"timestamp\": \"2026-12-13T13:20:55.000786+00:00\", \"level\": \"INFO\", \"logger\": \"incidentops_lab_api.main\", \"message\": \"Request received: POST /api/v1/cart/items\", \"request_id\": \"c43208fd-a632-44e9-9d5e-43f22a70a67f\"}\n{\"timestamp\": \"2026-12-13T13:20:55.022743+00:00\", \"level\": \"INFO\", \"logger\": \"incidentops_lab_api.main\", \"message\": \"Request completed: 200\", \"request_id\": \"c43208fd-a632-44e9-9d5e-43f22a70a67f\", \"duration_ms\": 21.97}\n{\"timestamp\": \"2026-12-13T13:20:55.023266+00:00\", \"level\": \"INFO\", \"logger\": \"httpx\", \"message\": \"HTTP Request: POST http://testserver/api/v1/cart/items \\\"HTTP/1.1 200 OK\\\"\", \"request_id\": \"-\"}\n{\"timestamp\": \"2026-12-13T13:20:55.026351+00:00\", \"level\": \"INFO\", \"logger\": \"incidentops_lab_api.main\", \"message\": \"Request received: POST /api/v1/orders/checkout\", \"request_id\": \"690433ce-e906-48bf-81d9-6db26b079659\"}\n{\"timestamp\": \"2026-12-13T13:20:55.044193+00:00\", \"level\": \"INFO\", \"logger\": \"incidentops_lab_api.main\", \"message\": \"Request completed: 200\", \"request_id\": \"690433ce-e906-48bf-81d9-6db26b079659\", \"duration_ms\": 17.79}\n{\"timestamp\": \"2026-12-13T13:20:55.044193+00:00\", \"level\": \"INFO\", \"logger\": \"httpx\", \"message\": \"HTTP Request: POST http://testserver/api/v1/orders/checkout \\\"HTTP/1.1 200 OK\\\"\", \"request_id\": \"-\"}\n------------------------------ Captured log call ------------------------------\nINFO     incidentops_lab_api.main:main.py:79 Request received: POST /api/v1/products\nINFO     incidentops_lab_api.main:main.py:120 Request completed: 201\nINFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/products \"HTTP/1.1 201 Created\"\nINFO     incidentops_lab_api.main:main.py:79 Request received: POST /api/v1/auth/register\nINFO     incidentops_lab_api.main:main.py:120 Request completed: 201\nINFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/auth/register \"HTTP/1.1 201 Created\"\nINFO     incidentops_lab_api.main:main.py:79 Request received: POST /api/v1/auth/login\nINFO     incidentops_lab_api.main:main.py:120 Request completed: 200\nINFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/auth/login \"HTTP/1.1 200 OK\"\nINFO     incidentops_lab_api.main:main.py:79 Request received: POST /api/v1/cart/items\nINFO     incidentops_lab_api.main:main.py:120 Request completed: 200\nINFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/cart/items \"HTTP/1.1 200 OK\"\nINFO     incidentops_lab_api.main:main.py:79 Request received: POST /api/v1/orders/checkout\nINFO     incidentops_lab_api.main:main.py:120 Request completed: 200\nINFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/orders/checkout \"HTTP/1.1 200 OK\"\n-------------------------- Captured stderr teardown ---------------------------\n{\"timestamp\": \"2026-12-13T13:20:55.235396+00:00\", \"level\": \"INFO\", \"logger\": \"incidentops_lab_api.main\", \"message\": \"Application shutting down\", \"request_id\": \"-\"}\n---------------------------- Captured log teardown ----------------------------\nINFO     incidentops_lab_api.main:main.py:40 Application shutting down\n============================== warnings summary ===============================\n.venv\\Lib\\site-packages\\fastapi\\testclient.py:1\n  C:\\Users\\anand\\AppData\\Local\\Temp\\incidentops-evals-479ryics\\ws\\769b0da4-dd59-4bea-827f-df74d8b3f2c3\\backend\\.venv\\Lib\\site-packages\\fastapi\\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.\n    from starlette.testclient import TestClient as TestClient  # noqa\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nFAILED tests/test_orders_insufficient_stock.py::test_checkout_with_insufficient_stock_raises_409\n1 failed, 48 passed, 1 warning in 5.12s",
+          "duration_ms": 8653
+        }
+      }
+    },
+    {
+      "scenario": "checkout-oversell",
+      "investigation_id": "618005d4-2e10-4ff0-839e-5385235707ec",
+      "status": "completed",
+      "expected": {
+        "category": "code",
+        "file": "backend/src/incidentops_lab_api/services/order_service.py",
+        "function": "checkout"
+      },
+      "category": "code",
+      "file": "backend/src/incidentops_lab_api/services/order_service.py",
+      "function": "checkout",
+      "category_correct": true,
+      "file_correct": true,
+      "function_correct": true,
+      "confidence": 0.95,
+      "root_cause": "In the checkout function (backend/src/incidentops_lab_api/services/order_service.py), stock is deducted without checking available quantity first. When a cart contains more quantity than the product's current stock, the in-memory stock_quantity becomes negative, and the subsequent db.commit() violates the database check constraint ck_products_stock_nonnegative, raising IntegrityError.",
+      "report": {
+        "function_to_change": {
+          "file": "backend/src/incidentops_lab_api/services/order_service.py",
+          "function": "checkout",
+          "symbol_id": "incidentops_lab_api.services.order_service:checkout",
+          "verified": true
+        },
+        "evidence": [
+          {
+            "kind": "event",
+            "note": "HTTP 500 on POST /api/v1/orders/checkout with IntegrityError CheckViolation on products table where stock_quantity became -1",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": "61b9f8f3-d83f-4529-bd2b-70735408f74a",
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "The checkout function deducts stock with product.stock_quantity -= cart_item.quantity without verifying stock_quantity >= cart_item.quantity",
+            "symbol_id": "incidentops_lab_api.services.order_service:checkout",
+            "file": "backend/src/incidentops_lab_api/services/order_service.py",
+            "line": 106,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          }
+        ],
+        "suggested_actions": [
+          "Add a stock-availability validation before deducting stock in the checkout function",
+          "Consider adding a database-level or application-level pre-check to prevent negative stock quantities",
+          "Review cart quantity handling to ensure it never exceeds available stock"
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 16540,
+      "output_tokens": 1788,
+      "cost_usd": 0.0,
+      "latency_ms": 5363,
+      "llm_calls": 5,
+      "tools": [
+        "get_incident_events",
+        "find_symbols_for_frames",
+        "get_symbol_overview",
+        "read_symbol_source"
+      ],
+      "remediation": {
+        "remediation_id": "79d60775-a07d-489f-bb6d-5e940964d2b0",
+        "status": "awaiting_review",
+        "error": null,
+        "suite_passed": true,
+        "hidden_passed": true,
+        "suite_tests": 48,
+        "hidden_tests": 2,
+        "output": null,
+        "attempts": 2,
+        "input_tokens": 122506,
+        "output_tokens": 15762,
+        "cost_usd": 0.0,
+        "latency_ms": 65121,
+        "llm_calls": 10,
+        "tools": [
+          "read_symbol_source",
+          "read_file",
+          "read_file",
+          "read_symbol_source",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "write_file",
+          "write_file",
+          "run_tests",
+          "write_file",
+          "run_tests"
+        ],
+        "diff": "diff --git a/backend/src/incidentops_lab_api/services/order_service.py b/backend/src/incidentops_lab_api/services/order_service.py\nindex 86f4116..f323e9c 100644\n--- a/backend/src/incidentops_lab_api/services/order_service.py\n+++ b/backend/src/incidentops_lab_api/services/order_service.py\n@@ -53,6 +53,9 @@ async def checkout(\n             if product is None or not product.is_active:\n                 raise ValueError(f\"Product unavailable: {cart_item.product_id}\")\n \n+            if product.stock_quantity < cart_item.quantity:\n+                raise ValueError(\"Insufficient stock\")\n+\n         # Calculate the total using database product prices.\n         total_amount = sum(\n             (products[item.product_id].price * item.quantity for item in cart.items),\ndiff --git a/backend/tests/test_orders_regression.py b/backend/tests/test_orders_regression.py\nnew file mode 100644\nindex 0000000..9c1be61\n--- /dev/null\n+++ b/backend/tests/test_orders_regression.py\n@@ -0,0 +1,46 @@\n+from test_cart import create_customer_token, create_product\n+def add_to_cart(client, token, product_id, quantity=1):\n+    return client.post(\n+        \"/api/v1/cart/items\",\n+        headers={\"Authorization\": f\"Bearer {token}\"},\n+        json={\n+            \"product_id\": product_id,\n+            \"quantity\": quantity,\n+        },\n+    )\n+def test_checkout_fails_when_stock_reduced_after_cart_add(client, admin_token):\n+    admin = admin_token()\n+    product_response = create_product(client, admin, stock_quantity=10)\n+    assert product_response.status_code == 201\n+    product_id = product_response.json()[\"id\"]\n+    token = create_customer_token(client)\n+    headers = {\"Authorization\": f\"Bearer {token}\"}\n+    # Add a quantity that fits within initial stock.\n+    cart_response = add_to_cart(\n+        client,\n+        token,\n+        product_id,\n+        quantity=7,\n+    )\n+    assert cart_response.status_code == 200\n+    # Reduce stock below the cart quantity after the item is added.\n+    update_response = client.patch(\n+        f\"/api/v1/products/{product_id}\",\n+        headers={\"Authorization\": f\"Bearer {admin}\"},\n+        json={\"stock_quantity\": 5},\n+    )\n+    assert update_response.status_code == 200\n+    checkout_response = client.post(\n+        \"/api/v1/orders/checkout\",\n+        headers=headers,\n+    )\n+    assert checkout_response.status_code == 409\n+    assert \"Insufficient stock\" in checkout_response.json()[\"detail\"]\n+    # Stock should remain unchanged after the failed checkout.\n+    product_after = client.get(f\"/api/v1/products/{product_id}\")\n+    assert product_after.status_code == 200\n+    assert product_after.json()[\"stock_quantity\"] == 5\n+    # Cart must remain intact after the failed checkout.\n+    cart_after = client.get(\"/api/v1/cart\", headers=headers)\n+    assert cart_after.status_code == 200\n+    assert cart_after.json()[\"total_items\"] == 7\n",
+        "test_results": {
+          "passed": true,
+          "timed_out": false,
+          "exit_code": 0,
+          "tests": 49,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0,
+          "regression_tests": [
+            "backend/tests/test_orders_regression.py"
+          ],
+          "fails_without_fix": true,
+          "problem": null,
+          "output": ".................................................                        [100%]\n============================== warnings summary ===============================\n.venv\\Lib\\site-packages\\fastapi\\testclient.py:1\n  C:\\Users\\anand\\AppData\\Local\\Temp\\incidentops-evals-479ryics\\ws\\79d60775-a07d-489f-bb6d-5e940964d2b0\\backend\\.venv\\Lib\\site-packages\\fastapi\\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.\n    from starlette.testclient import TestClient as TestClient  # noqa\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n49 passed, 1 warning in 4.97s",
+          "duration_ms": 13522
+        }
+      }
+    },
+    {
+      "scenario": "checkout-wrong-attribute",
+      "investigation_id": "bc438227-05f6-4c1c-b4f5-05d7efe52994",
+      "status": "completed",
+      "expected": {
+        "category": "code",
+        "file": "backend/src/incidentops_lab_api/services/order_service.py",
+        "function": "checkout"
+      },
+      "category": "code",
+      "file": "backend/src/incidentops_lab_api/services/order_service.py",
+      "function": "checkout",
+      "category_correct": true,
+      "file_correct": true,
+      "function_correct": true,
+      "confidence": 0.95,
+      "root_cause": "The checkout function in order_service.py accesses product.unit_price on line 83, but the Product model only defines a price attribute, not unit_price. This causes an AttributeError when building OrderItems.",
+      "report": {
+        "function_to_change": {
+          "file": "backend/src/incidentops_lab_api/services/order_service.py",
+          "function": "checkout",
+          "symbol_id": "incidentops_lab_api.services.order_service:checkout",
+          "verified": true
+        },
+        "evidence": [
+          {
+            "kind": "code",
+            "note": "The exception message is \"'Product' object has no attribute 'unit_price'\"",
+            "symbol_id": "incidentops_lab_api.services.order_service:checkout",
+            "file": "backend/src/incidentops_lab_api/services/order_service.py",
+            "line": 83,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "The Product model (product.py) defines a price column (line 54) but no unit_price attribute",
+            "symbol_id": null,
+            "file": "backend/src/incidentops_lab_api/models/product.py",
+            "line": null,
+            "event_id": null,
+            "metric": null,
+            "verified": false,
+            "value": null
+          }
+        ],
+        "suggested_actions": [
+          "Fix line 83 in order_service.py to use product.price instead of product.unit_price"
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 28849,
+      "output_tokens": 1304,
+      "cost_usd": 0.0,
+      "latency_ms": 4288,
+      "llm_calls": 7,
+      "tools": [
+        "get_incident_events",
+        "find_symbols_for_frames",
+        "read_symbol_source",
+        "grep_repository",
+        "grep_repository",
+        "read_symbol_source"
+      ],
+      "remediation": {
+        "remediation_id": "06f4fd2f-b1e6-4847-9858-a7d74f67b355",
+        "status": "awaiting_review",
+        "error": null,
+        "suite_passed": true,
+        "hidden_passed": true,
+        "suite_tests": 48,
+        "hidden_tests": 1,
+        "output": null,
+        "attempts": 1,
+        "input_tokens": 79881,
+        "output_tokens": 5293,
+        "cost_usd": 0.0,
+        "latency_ms": 28222,
+        "llm_calls": 9,
+        "tools": [
+          "read_symbol_source",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "write_file",
+          "read_file",
+          "run_tests",
+          "write_file",
+          "write_file",
+          "run_tests"
+        ],
+        "diff": "diff --git a/backend/src/incidentops_lab_api/services/order_service.py b/backend/src/incidentops_lab_api/services/order_service.py\nindex e43dacb..69fc847 100644\n--- a/backend/src/incidentops_lab_api/services/order_service.py\n+++ b/backend/src/incidentops_lab_api/services/order_service.py\n@@ -80,7 +80,7 @@ async def checkout(\n                     product_id=product.id,\n                     product_name=product.name,\n                     sku=product.sku,\n-                    unit_price=product.unit_price,\n+                    unit_price=product.price,\n                     quantity=cart_item.quantity,\n                 )\n             )\ndiff --git a/backend/tests/test_orders_regression.py b/backend/tests/test_orders_regression.py\nnew file mode 100644\nindex 0000000..add22a8\n--- /dev/null\n+++ b/backend/tests/test_orders_regression.py\n@@ -0,0 +1,53 @@\n+from decimal import Decimal\n+from test_cart import create_customer_token, create_product\n+\n+def add_to_cart(client, token, product_id, quantity=1):\n+    return client.post(\n+        \"/api/v1/cart/items\",\n+        headers={\"Authorization\": f\"Bearer {token}\"},\n+        json={\n+            \"product_id\": product_id,\n+            \"quantity\": quantity,\n+        },\n+    )\n+\n+def test_checkout_does_not_raise_attribute_error_on_unit_price(client, admin_token):\n+    \"\"\"Regression test for incident: AttributeError on product.unit_price during checkout.\n+\n+    The Product model defines `price`, not `unit_price`. The checkout function\n+    was accessing `product.unit_price` when building OrderItems, causing an\n+    AttributeError and HTTP 500 on POST /api/v1/orders/checkout.\n+    \"\"\"\n+    admin = admin_token()\n+    product_response = create_product(client, admin)\n+    assert product_response.status_code == 201\n+    product = product_response.json()\n+    product_id = product[\"id\"]\n+    token = create_customer_token(client)\n+    headers = {\"Authorization\": f\"Bearer {token}\"}\n+    cart_response = add_to_cart(\n+        client,\n+        token,\n+        product_id,\n+        quantity=2,\n+    )\n+    assert cart_response.status_code == 200\n+    checkout_response = client.post(\n+        \"/api/v1/orders/checkout\",\n+        headers=headers,\n+    )\n+    assert checkout_response.status_code == 200\n+    order = checkout_response.json()\n+    assert order[\"status\"] == \"confirmed\"\n+    assert order[\"payment_status\"] == \"succeeded\"\n+    assert len(order[\"items\"]) == 1\n+    order_item = order[\"items\"][0]\n+    assert order_item[\"product_id\"] == product_id\n+    assert order_item[\"product_name\"] == product[\"name\"]\n+    assert order_item[\"sku\"] == product[\"sku\"]\n+    assert order_item[\"quantity\"] == 2\n+    # The unit_price in the response should reflect the product's price.\n+    expected_total = Decimal(str(product[\"price\"])) * 2\n+    assert Decimal(str(order_item[\"unit_price\"])) * 2 == expected_total\n+    assert Decimal(str(order_item[\"subtotal\"])) == expected_total\n+    assert Decimal(str(order[\"total_amount\"])) == expected_total\n",
+        "test_results": {
+          "passed": true,
+          "timed_out": false,
+          "exit_code": 0,
+          "tests": 49,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0,
+          "regression_tests": [
+            "backend/tests/test_orders_regression.py"
+          ],
+          "fails_without_fix": true,
+          "problem": null,
+          "output": ".................................................                        [100%]\n============================== warnings summary ===============================\n.venv\\Lib\\site-packages\\fastapi\\testclient.py:1\n  C:\\Users\\anand\\AppData\\Local\\Temp\\incidentops-evals-mkid19xp\\ws\\06f4fd2f-b1e6-4847-9858-a7d74f67b355\\backend\\.venv\\Lib\\site-packages\\fastapi\\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.\n    from starlette.testclient import TestClient as TestClient  # noqa\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n49 passed, 1 warning in 5.33s",
+          "duration_ms": 13751
+        }
+      }
+    },
+    {
+      "scenario": "checkout-wrong-attribute",
+      "investigation_id": "7df3b407-07ea-4c70-baf3-4bd3d1ad5024",
+      "status": "completed",
+      "expected": {
+        "category": "code",
+        "file": "backend/src/incidentops_lab_api/services/order_service.py",
+        "function": "checkout"
+      },
+      "category": "code",
+      "file": "backend/src/incidentops_lab_api/services/order_service.py",
+      "function": "checkout",
+      "category_correct": true,
+      "file_correct": true,
+      "function_correct": true,
+      "confidence": 1.0,
+      "root_cause": "In backend/src/incidentops_lab_api/services/order_service.py line 83, the checkout function accesses product.unit_price when constructing an OrderItem, but the Product SQLAlchemy model has no unit_price attribute; the price column is named price, causing an AttributeError.",
+      "report": {
+        "function_to_change": {
+          "file": "backend/src/incidentops_lab_api/services/order_service.py",
+          "function": "checkout",
+          "symbol_id": "incidentops_lab_api.services.order_service:checkout",
+          "verified": true
+        },
+        "evidence": [
+          {
+            "kind": "code",
+            "note": "The checkout function in order_service.py line 83 uses product.unit_price while building an OrderItem.",
+            "symbol_id": "incidentops_lab_api.services.order_service:checkout",
+            "file": "backend/src/incidentops_lab_api/services/order_service.py",
+            "line": 83,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "The Product model in product.py defines columns id, name, description, sku, price, stock_quantity, category, image_url, is_active, created_at, updated_at, with no unit_price column.",
+            "symbol_id": null,
+            "file": "backend/src/incidentops_lab_api/models/product.py",
+            "line": null,
+            "event_id": null,
+            "metric": null,
+            "verified": false,
+            "value": null
+          }
+        ],
+        "suggested_actions": [
+          "Change product.unit_price to product.price in order_service.py line 83 inside the checkout function."
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 32873,
+      "output_tokens": 1633,
+      "cost_usd": 0.0,
+      "latency_ms": 4998,
+      "llm_calls": 7,
+      "tools": [
+        "find_symbols_for_frames",
+        "get_incident_events",
+        "get_neighbors",
+        "read_symbol_source",
+        "search_symbols",
+        "get_symbol_overview",
+        "read_symbol_source"
+      ],
+      "remediation": {
+        "remediation_id": "b5282e53-4752-4f6d-93a1-a09c7dbef3b8",
+        "status": "awaiting_review",
+        "error": null,
+        "suite_passed": true,
+        "hidden_passed": true,
+        "suite_tests": 48,
+        "hidden_tests": 1,
+        "output": null,
+        "attempts": 2,
+        "input_tokens": 116319,
+        "output_tokens": 7268,
+        "cost_usd": 0.0,
+        "latency_ms": 42926,
+        "llm_calls": 12,
+        "tools": [
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "write_file",
+          "write_file",
+          "run_tests",
+          "read_file",
+          "write_file",
+          "run_tests"
+        ],
+        "diff": "diff --git a/backend/src/incidentops_lab_api/services/order_service.py b/backend/src/incidentops_lab_api/services/order_service.py\nindex e43dacb..69fc847 100644\n--- a/backend/src/incidentops_lab_api/services/order_service.py\n+++ b/backend/src/incidentops_lab_api/services/order_service.py\n@@ -80,7 +80,7 @@ async def checkout(\n                     product_id=product.id,\n                     product_name=product.name,\n                     sku=product.sku,\n-                    unit_price=product.unit_price,\n+                    unit_price=product.price,\n                     quantity=cart_item.quantity,\n                 )\n             )\ndiff --git a/backend/tests/test_order_checkout_regression.py b/backend/tests/test_order_checkout_regression.py\nnew file mode 100644\nindex 0000000..805639b\n--- /dev/null\n+++ b/backend/tests/test_order_checkout_regression.py\n@@ -0,0 +1,32 @@\n+from decimal import Decimal\n+from test_cart import create_customer_token, create_product\n+def add_to_cart(client, token, product_id, quantity=1):\n+    return client.post(\n+        \"/api/v1/cart/items\",\n+        headers={\"Authorization\": f\"Bearer {token}\"},\n+        json={\n+            \"product_id\": product_id,\n+            \"quantity\": quantity,\n+        },\n+    )\n+def test_checkout_includes_product_price_in_order_item(client, admin_token):\n+    admin = admin_token()\n+    product_response = create_product(client, admin, stock_quantity=10)\n+    assert product_response.status_code == 201\n+    product = product_response.json()\n+    product_id = product[\"id\"]\n+    token = create_customer_token(client)\n+    headers = {\"Authorization\": f\"Bearer {token}\"}\n+    add_to_cart(client, token, product_id, quantity=2)\n+    checkout_response = client.post(\n+        \"/api/v1/orders/checkout\",\n+        headers=headers,\n+    )\n+    assert checkout_response.status_code == 200\n+    order = checkout_response.json()\n+    assert len(order[\"items\"]) == 1\n+    order_item = order[\"items\"][0]\n+    assert order_item[\"product_id\"] == product_id\n+    assert order_item[\"unit_price\"] == \"74999.99\"\n+    assert order_item[\"quantity\"] == 2\n+    assert Decimal(order[\"total_amount\"]) == Decimal(\"149999.98\")\n",
+        "test_results": {
+          "passed": true,
+          "timed_out": false,
+          "exit_code": 0,
+          "tests": 49,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0,
+          "regression_tests": [
+            "backend/tests/test_order_checkout_regression.py"
+          ],
+          "fails_without_fix": true,
+          "problem": null,
+          "output": ".................................................                        [100%]\n============================== warnings summary ===============================\n.venv\\Lib\\site-packages\\fastapi\\testclient.py:1\n  C:\\Users\\anand\\AppData\\Local\\Temp\\incidentops-evals-mkid19xp\\ws\\b5282e53-4752-4f6d-93a1-a09c7dbef3b8\\backend\\.venv\\Lib\\site-packages\\fastapi\\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.\n    from starlette.testclient import TestClient as TestClient  # noqa\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n49 passed, 1 warning in 4.91s",
+          "duration_ms": 13248
+        }
+      }
+    },
+    {
+      "scenario": "checkout-wrong-attribute",
+      "investigation_id": "5074444f-95fd-4033-a839-51861bd4b958",
+      "status": "completed",
+      "expected": {
+        "category": "code",
+        "file": "backend/src/incidentops_lab_api/services/order_service.py",
+        "function": "checkout"
+      },
+      "category": "code",
+      "file": "backend/src/incidentops_lab_api/services/order_service.py",
+      "function": "checkout",
+      "category_correct": true,
+      "file_correct": true,
+      "function_correct": true,
+      "confidence": 0.95,
+      "root_cause": "The checkout() function in backend/src/incidentops_lab_api/services/order_service.py incorrectly accesses product.unit_price when constructing an OrderItem, but the Product model does not have a unit_price attribute (it has a price column instead). This causes an AttributeErrorduring order checkout.",
+      "report": {
+        "function_to_change": {
+          "file": "backend/src/incidentops_lab_api/services/order_service.py",
+          "function": "checkout",
+          "symbol_id": "incidentops_lab_api.services.order_service:checkout",
+          "verified": true
+        },
+        "evidence": [
+          {
+            "kind": "code",
+            "note": "AttributeError raised at line 83 of backend/src/incidentops_lab_api/services/order_service.py in function checkout: 'Product' object has no attribute 'unit_price'",
+            "symbol_id": "incidentops_lab_api.services.order_service:checkout",
+            "file": "backend/src/incidentops_lab_api/services/order_service.py",
+            "line": 83,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "The Product model (backend/src/incidentops_lab_api/models/product.py) defines columns id, name, description, sku, price, stock_quantity, category, image_url, is_active, created_at, updated_at but does not include a unit_price attribute.",
+            "symbol_id": null,
+            "file": "backend/src/incidentops_lab_api/models/product.py",
+            "line": null,
+            "event_id": null,
+            "metric": null,
+            "verified": false,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "The same checkout function already correctly uses product.price for total calculation at line 61, confirming that price is the intended field on Product.",
+            "symbol_id": "incidentops_lab_api.services.order_service:checkout",
+            "file": "backend/src/incidentops_lab_api/services/order_service.py",
+            "line": 61,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          }
+        ],
+        "suggested_actions": [
+          "Edit backend/src/incidentops_lab_api/services/order_service.py line 83 to use product.price instead of product.unit_price when constructing the OrderItem."
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 30115,
+      "output_tokens": 1871,
+      "cost_usd": 0.0,
+      "latency_ms": 6639,
+      "llm_calls": 6,
+      "tools": [
+        "get_incident_events",
+        "find_symbols_for_frames",
+        "read_symbol_source",
+        "search_symbols",
+        "search_symbols",
+        "read_symbol_source",
+        "read_symbol_source"
+      ],
+      "remediation": {
+        "remediation_id": "38d28316-addf-41f4-93ea-7e7c175ee2ce",
+        "status": "awaiting_review",
+        "error": null,
+        "suite_passed": true,
+        "hidden_passed": true,
+        "suite_tests": 48,
+        "hidden_tests": 1,
+        "output": null,
+        "attempts": 1,
+        "input_tokens": 81600,
+        "output_tokens": 6696,
+        "cost_usd": 0.0,
+        "latency_ms": 30693,
+        "llm_calls": 9,
+        "tools": [
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "run_tests",
+          "write_file",
+          "read_file",
+          "write_file",
+          "write_file",
+          "run_tests"
+        ],
+        "diff": "diff --git a/backend/src/incidentops_lab_api/services/order_service.py b/backend/src/incidentops_lab_api/services/order_service.py\nindex e43dacb..69fc847 100644\n--- a/backend/src/incidentops_lab_api/services/order_service.py\n+++ b/backend/src/incidentops_lab_api/services/order_service.py\n@@ -80,7 +80,7 @@ async def checkout(\n                     product_id=product.id,\n                     product_name=product.name,\n                     sku=product.sku,\n-                    unit_price=product.unit_price,\n+                    unit_price=product.price,\n                     quantity=cart_item.quantity,\n                 )\n             )\ndiff --git a/backend/tests/test_orders_regression.py b/backend/tests/test_orders_regression.py\nnew file mode 100644\nindex 0000000..44d6e6f\n--- /dev/null\n+++ b/backend/tests/test_orders_regression.py\n@@ -0,0 +1,60 @@\n+from decimal import Decimal\n+from test_cart import create_customer_token, create_product\n+\n+def add_to_cart(client, token, product_id, quantity=1):\n+    return client.post(\n+        \"/api/v1/cart/items\",\n+        headers={\"Authorization\": f\"Bearer {token}\"},\n+        json={\n+            \"product_id\": product_id,\n+            \"quantity\": quantity,\n+        },\n+    )\n+\n+def test_checkout_sets_order_item_unit_price_from_product_price(client, admin_token):\n+    \"\"\"Regression test for the attribute error during checkout.\n+    The Product model has a `price` column, not `unit_price`.\n+    The checkout function must use `product.price` when constructing\n+    OrderItem so that the OrderItem's `unit_price` field is populated\n+    correctly.\n+    \"\"\"\n+    admin = admin_token()\n+    product_response = create_product(client, admin, stock_quantity=5)\n+    assert product_response.status_code == 201\n+    product = product_response.json()\n+    product_id = product[\"id\"]\n+    token = create_customer_token(client)\n+    headers = {\"Authorization\": f\"Bearer {token}\"}\n+    cart_response = add_to_cart(\n+        client,\n+        token,\n+        product_id,\n+        quantity=3,\n+    )\n+    assert cart_response.status_code == 200\n+    checkout_response = client.post(\n+        \"/api/v1/orders/checkout\",\n+        headers=headers,\n+    )\n+    assert checkout_response.status_code == 200\n+    order = checkout_response.json()\n+    assert order[\"status\"] == \"confirmed\"\n+    assert order[\"payment_status\"] == \"succeeded\"\n+    assert len(order[\"items\"]) == 1\n+    order_item = order[\"items\"][0]\n+    # unit_price in the response should reflect the product's price.\n+    expected_unit_price = str(product[\"price\"])\n+    assert order_item[\"unit_price\"] == expected_unit_price\n+    assert order_item[\"quantity\"] == 3\n+    expected_total = Decimal(expected_unit_price) * 3\n+    assert Decimal(order[\"total_amount\"]) == expected_total\n+    assert Decimal(order_item[\"subtotal\"]) == expected_total\n+    # Verify inventory was deducted.\n+    product_after = client.get(f\"/api/v1/products/{product_id}\")\n+    assert product_after.status_code == 200\n+    assert product_after.json()[\"stock_quantity\"] == 2\n+    # Verify the cart was cleared.\n+    cart_after = client.get(\"/api/v1/cart\", headers=headers)\n+    assert cart_after.status_code == 200\n+    assert cart_after.json()[\"items\"] == []\n+    assert cart_after.json()[\"total_items\"] == 0\n",
+        "test_results": {
+          "passed": true,
+          "timed_out": false,
+          "exit_code": 0,
+          "tests": 49,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0,
+          "regression_tests": [
+            "backend/tests/test_orders_regression.py"
+          ],
+          "fails_without_fix": true,
+          "problem": null,
+          "output": ".................................................                        [100%]\n============================== warnings summary ===============================\n.venv\\Lib\\site-packages\\fastapi\\testclient.py:1\n  C:\\Users\\anand\\AppData\\Local\\Temp\\incidentops-evals-mkid19xp\\ws\\38d28316-addf-41f4-93ea-7e7c175ee2ce\\backend\\.venv\\Lib\\site-packages\\fastapi\\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.\n    from starlette.testclient import TestClient as TestClient  # noqa\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n49 passed, 1 warning in 5.37s",
+          "duration_ms": 13551
+        }
+      }
+    },
+    {
+      "scenario": "login-unknown-email",
+      "investigation_id": "c349fc8d-48bf-4bea-8d88-de33eaa34d1e",
+      "status": "completed",
+      "expected": {
+        "category": "code",
+        "file": "backend/src/incidentops_lab_api/services/auth_service.py",
+        "function": "authenticate_user"
+      },
+      "category": "code",
+      "file": "backend/src/incidentops_lab_api/services/auth_service.py",
+      "function": "authenticate_user",
+      "category_correct": true,
+      "file_correct": true,
+      "function_correct": true,
+      "confidence": 0.95,
+      "root_cause": "The authenticate_user function in backend/src/incidentops_lab_api/services/auth_service.py uses result.scalar_one() on a select query without handling the case where no row matches, causing sqlalchemy.exc.NoResultFound to be raised when the email does not exist in the database.",
+      "report": {
+        "function_to_change": {
+          "file": "backend/src/incidentops_lab_api/services/auth_service.py",
+          "function": "authenticate_user",
+          "symbol_id": "incidentops_lab_api.services.auth_service:authenticate_user",
+          "verified": true
+        },
+        "evidence": [
+          {
+            "kind": "event",
+            "note": "SQLAlchemy NoResultFound exception raised at line 43 of authenticate_user during POST /api/v1/auth/login",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": "2967cdc8-efaf-411f-90fe-66c8c691229a",
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "The query result is consumed by scalar_one() at line 43, which raises NoResultFound when no row is returned; the subsequent 'if user is None' check at line 45 is unreachable.",
+            "symbol_id": "incidentops_lab_api.services.auth_service:authenticate_user",
+            "file": "backend/src/incidentops_lab_api/services/auth_service.py",
+            "line": 43,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          }
+        ],
+        "suggested_actions": [
+          "Replace result.scalar_one() with result.scalar_one_or_none() in authenticate_user to return None when the user is not found, preventing the NoResultFound exception from propagating as a 500 error.",
+          "Consider adding a try/except around the query or using get() to avoid unhandled SQLAlchemy exceptions in the authentication flow."
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 18512,
+      "output_tokens": 2370,
+      "cost_usd": 0.0,
+      "latency_ms": 6700,
+      "llm_calls": 6,
+      "tools": [
+        "get_incident_events",
+        "find_symbols_for_frames",
+        "get_symbol_overview",
+        "get_neighbors",
+        "get_neighbors",
+        "read_symbol_source",
+        "read_symbol_source"
+      ],
+      "remediation": {
+        "remediation_id": "f71aaf64-0854-4f6b-93bc-992893ac344d",
+        "status": "awaiting_review",
+        "error": null,
+        "suite_passed": true,
+        "hidden_passed": true,
+        "suite_tests": 48,
+        "hidden_tests": 2,
+        "output": null,
+        "attempts": 1,
+        "input_tokens": 28243,
+        "output_tokens": 1898,
+        "cost_usd": 0.0,
+        "latency_ms": 21124,
+        "llm_calls": 6,
+        "tools": [
+          "read_file",
+          "read_file",
+          "read_file",
+          "write_file",
+          "read_file",
+          "write_file",
+          "write_file",
+          "run_tests"
+        ],
+        "diff": "diff --git a/backend/src/incidentops_lab_api/services/auth_service.py b/backend/src/incidentops_lab_api/services/auth_service.py\nindex 1e18bc1..bede2ed 100644\n--- a/backend/src/incidentops_lab_api/services/auth_service.py\n+++ b/backend/src/incidentops_lab_api/services/auth_service.py\n@@ -40,7 +40,7 @@ async def authenticate_user(\n     \"\"\"Authenticate a user using their email and password.\"\"\"\n \n     result = await db.execute(select(User).where(User.email == email.lower()))\n-    user = result.scalar_one()\n+    user = result.scalar_one_or_none()\n \n     if user is None:\n         return None\ndiff --git a/backend/tests/test_auth_nonexistent.py b/backend/tests/test_auth_nonexistent.py\nnew file mode 100644\nindex 0000000..9d20f43\n--- /dev/null\n+++ b/backend/tests/test_auth_nonexistent.py\n@@ -0,0 +1,10 @@\n+def test_login_nonexistent_email(client):\n+    response = client.post(\n+        \"/api/v1/auth/login\",\n+        json={\n+            \"email\": \"nonexistent@example.com\",\n+            \"password\": \"SomePassword123!\",\n+        },\n+    )\n+    assert response.status_code == 401\n+    assert response.json()[\"detail\"] == \"Invalid email or password\"\n",
+        "test_results": {
+          "passed": true,
+          "timed_out": false,
+          "exit_code": 0,
+          "tests": 49,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0,
+          "regression_tests": [
+            "backend/tests/test_auth_nonexistent.py"
+          ],
+          "fails_without_fix": true,
+          "problem": null,
+          "output": ".................................................                        [100%]\n============================== warnings summary ===============================\n.venv\\Lib\\site-packages\\fastapi\\testclient.py:1\n  C:\\Users\\anand\\AppData\\Local\\Temp\\incidentops-evals-vnzimq1v\\ws\\f71aaf64-0854-4f6b-93bc-992893ac344d\\backend\\.venv\\Lib\\site-packages\\fastapi\\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.\n    from starlette.testclient import TestClient as TestClient  # noqa\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n49 passed, 1 warning in 5.08s",
+          "duration_ms": 13132
+        }
+      }
+    },
+    {
+      "scenario": "login-unknown-email",
+      "investigation_id": "dea45dff-e79c-48d6-b40b-6966c848bbbb",
+      "status": "completed",
+      "expected": {
+        "category": "code",
+        "file": "backend/src/incidentops_lab_api/services/auth_service.py",
+        "function": "authenticate_user"
+      },
+      "category": "code",
+      "file": "backend/src/incidentops_lab_api/services/auth_service.py",
+      "function": "authenticate_user",
+      "category_correct": true,
+      "file_correct": true,
+      "function_correct": true,
+      "confidence": 0.95,
+      "root_cause": "The authenticate_user function in backend/src/incidentops_lab_api/services/auth_service.py uses result.scalar_one() on a query that may return zero rows when the email does not exist. This raises sqlalchemy.exc.NoResultFound, causing an unhandled HTTP 500.",
+      "report": {
+        "function_to_change": {
+          "file": "backend/src/incidentops_lab_api/services/auth_service.py",
+          "function": "authenticate_user",
+          "symbol_id": "incidentops_lab_api.services.auth_service:authenticate_user",
+          "verified": true
+        },
+        "evidence": [
+          {
+            "kind": "event",
+            "note": "Single HTTP 500 error on POST /api/v1/auth/login with exception_type sqlalchemy.exc.NoResultFound and exception_message No row was found when one was required",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": "9303f13e-e021-4d43-8890-e2e0dd4bb44a",
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "authenticate_user calls result.scalar_one() on line 43, which raises NoResultFound when the email query returns zero rows",
+            "symbol_id": "incidentops_lab_api.services.auth_service:authenticate_user",
+            "file": "backend/src/incidentops_lab_api/services/auth_service.py",
+            "line": 43,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          }
+        ],
+        "suggested_actions": [
+          "Change result.scalar_one() to result.scalar_one_or_none() in authenticate_user to safely handle missing users",
+          "Ensure the login route returns a 401/403 instead of letting NoResultFound propagate as a 500"
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 13133,
+      "output_tokens": 2015,
+      "cost_usd": 0.0,
+      "latency_ms": 5539,
+      "llm_calls": 5,
+      "tools": [
+        "get_incident_events",
+        "find_symbols_for_frames",
+        "get_symbol_overview",
+        "read_symbol_source"
+      ],
+      "remediation": {
+        "remediation_id": "d31b9c70-5ec7-4e56-bf60-10ec64d10d49",
+        "status": "awaiting_review",
+        "error": null,
+        "suite_passed": true,
+        "hidden_passed": true,
+        "suite_tests": 48,
+        "hidden_tests": 2,
+        "output": null,
+        "attempts": 1,
+        "input_tokens": 35659,
+        "output_tokens": 3031,
+        "cost_usd": 0.0,
+        "latency_ms": 21460,
+        "llm_calls": 7,
+        "tools": [
+          "read_symbol_source",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "write_file",
+          "write_file",
+          "write_file",
+          "run_tests"
+        ],
+        "diff": "diff --git a/backend/src/incidentops_lab_api/services/auth_service.py b/backend/src/incidentops_lab_api/services/auth_service.py\nindex 1e18bc1..bede2ed 100644\n--- a/backend/src/incidentops_lab_api/services/auth_service.py\n+++ b/backend/src/incidentops_lab_api/services/auth_service.py\n@@ -40,7 +40,7 @@ async def authenticate_user(\n     \"\"\"Authenticate a user using their email and password.\"\"\"\n \n     result = await db.execute(select(User).where(User.email == email.lower()))\n-    user = result.scalar_one()\n+    user = result.scalar_one_or_none()\n \n     if user is None:\n         return None\ndiff --git a/backend/tests/test_auth_regression.py b/backend/tests/test_auth_regression.py\nnew file mode 100644\nindex 0000000..7403c67\n--- /dev/null\n+++ b/backend/tests/test_auth_regression.py\n@@ -0,0 +1,9 @@\n+def test_login_nonexistent_email(client):\n+    response = client.post(\n+        \"/api/v1/auth/login\",\n+        json={\n+            \"email\": \"nonexistent@example.com\",\n+            \"password\": \"SomePassword123!\",\n+        },\n+    )\n+    assert response.status_code == 401\n",
+        "test_results": {
+          "passed": true,
+          "timed_out": false,
+          "exit_code": 0,
+          "tests": 49,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0,
+          "regression_tests": [
+            "backend/tests/test_auth_regression.py"
+          ],
+          "fails_without_fix": true,
+          "problem": null,
+          "output": ".................................................                        [100%]\n============================== warnings summary ===============================\n.venv\\Lib\\site-packages\\fastapi\\testclient.py:1\n  C:\\Users\\anand\\AppData\\Local\\Temp\\incidentops-evals-vnzimq1v\\ws\\d31b9c70-5ec7-4e56-bf60-10ec64d10d49\\backend\\.venv\\Lib\\site-packages\\fastapi\\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.\n    from starlette.testclient import TestClient as TestClient  # noqa\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n49 passed, 1 warning in 4.72s",
+          "duration_ms": 12640
+        }
+      }
+    },
+    {
+      "scenario": "login-unknown-email",
+      "investigation_id": "62a88cba-d785-436b-ac66-bbbd0159a485",
+      "status": "completed",
+      "expected": {
+        "category": "code",
+        "file": "backend/src/incidentops_lab_api/services/auth_service.py",
+        "function": "authenticate_user"
+      },
+      "category": "code",
+      "file": "backend/src/incidentops_lab_api/services/auth_service.py",
+      "function": "authenticate_user",
+      "category_correct": true,
+      "file_correct": true,
+      "function_correct": true,
+      "confidence": 0.95,
+      "root_cause": "In auth_service.authenticate_user, the query uses result.scalar_one() which raises NoResultFound when the user email does not exist. The subsequent 'if user is None' check is dead code because scalar_one() never returns None, so missing users cause an unhandled 500 instead of the intended 401 response.",
+      "report": {
+        "function_to_change": {
+          "file": "backend/src/incidentops_lab_api/services/auth_service.py",
+          "function": "authenticate_user",
+          "symbol_id": "incidentops_lab_api.services.auth_service:authenticate_user",
+          "verified": true
+        },
+        "evidence": [
+          {
+            "kind": "event",
+            "note": "HTTP 500 from POST /api/v1/auth/login with exception_type sqlalchemy.exc.NoResultFound",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": "671abdaf-776c-4afb-bc35-5f44a2009c26",
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "authenticate_user calls result.scalar_one() at line 43, which raises NoResultFound when no row matches",
+            "symbol_id": "incidentops_lab_api.services.auth_service:authenticate_user",
+            "file": "backend/src/incidentops_lab_api/services/auth_service.py",
+            "line": 43,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "The function then checks 'if user is None: return None', but this is unreachable because scalar_one() raises instead of returning None",
+            "symbol_id": "incidentops_lab_api.services.auth_service:authenticate_user",
+            "file": "backend/src/incidentops_lab_api/services/auth_service.py",
+            "line": 45,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          }
+        ],
+        "suggested_actions": [
+          "Replace result.scalar_one() with result.scalar_one_or_none() in authenticate_user so missing users return None and the login route can raise HTTP 401",
+          "Add a unit test covering the case where the email does not exist to prevent regression"
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 17188,
+      "output_tokens": 1756,
+      "cost_usd": 0.0,
+      "latency_ms": 5568,
+      "llm_calls": 6,
+      "tools": [
+        "find_symbols_for_frames",
+        "get_incident_events",
+        "read_symbol_source",
+        "get_neighbors",
+        "read_symbol_source"
+      ],
+      "remediation": {
+        "remediation_id": "5044439d-8f0a-47ae-87c9-f37356832eac",
+        "status": "awaiting_review",
+        "error": null,
+        "suite_passed": true,
+        "hidden_passed": true,
+        "suite_tests": 48,
+        "hidden_tests": 2,
+        "output": null,
+        "attempts": 1,
+        "input_tokens": 30648,
+        "output_tokens": 3662,
+        "cost_usd": 0.0,
+        "latency_ms": 23213,
+        "llm_calls": 6,
+        "tools": [
+          "read_symbol_source",
+          "read_file",
+          "read_file",
+          "read_file",
+          "write_file",
+          "write_file",
+          "write_file",
+          "run_tests"
+        ],
+        "diff": "diff --git a/backend/src/incidentops_lab_api/services/auth_service.py b/backend/src/incidentops_lab_api/services/auth_service.py\nindex 1e18bc1..bede2ed 100644\n--- a/backend/src/incidentops_lab_api/services/auth_service.py\n+++ b/backend/src/incidentops_lab_api/services/auth_service.py\n@@ -40,7 +40,7 @@ async def authenticate_user(\n     \"\"\"Authenticate a user using their email and password.\"\"\"\n \n     result = await db.execute(select(User).where(User.email == email.lower()))\n-    user = result.scalar_one()\n+    user = result.scalar_one_or_none()\n \n     if user is None:\n         return None\ndiff --git a/backend/tests/test_auth_regression.py b/backend/tests/test_auth_regression.py\nnew file mode 100644\nindex 0000000..f6786d1\n--- /dev/null\n+++ b/backend/tests/test_auth_regression.py\n@@ -0,0 +1,126 @@\n+from fastapi.testclient import TestClient\n+def test_register_user(client):\n+    response = client.post(\n+        \"/api/v1/auth/register\",\n+        json={\n+            \"email\": \"anand@example.com\",\n+            \"full_name\": \"Anand Reddy\",\n+            \"password\": \"StrongPassword123!\",\n+        },\n+    )\n+    assert response.status_code == 201\n+    data = response.json()\n+    assert data[\"email\"] == \"anand@example.com\"\n+    assert data[\"full_name\"] == \"Anand Reddy\"\n+    assert data[\"is_active\"] is True\n+    assert \"password_hash\" not in data\n+    assert \"password\" not in data\n+def test_register_duplicate_email(client):\n+    payload = {\n+        \"email\": \"anand@example.com\",\n+        \"full_name\": \"Anand Reddy\",\n+        \"password\": \"StrongPassword123!\",\n+    }\n+    first_response = client.post(\"/api/v1/auth/register\", json=payload)\n+    second_response = client.post(\"/api/v1/auth/register\", json=payload)\n+    assert first_response.status_code == 201\n+    assert second_response.status_code == 409\n+def test_register_invalid_email(client):\n+    response = client.post(\n+        \"/api/v1/auth/register\",\n+        json={\n+            \"email\": \"not-an-email\",\n+            \"full_name\": \"Anand Reddy\",\n+            \"password\": \"StrongPassword123!\",\n+        },\n+    )\n+    assert response.status_code == 422\n+def test_register_short_password(client):\n+    response = client.post(\n+        \"/api/v1/auth/register\",\n+        json={\n+            \"email\": \"anand@example.com\",\n+            \"full_name\": \"Anand Reddy\",\n+            \"password\": \"short\",\n+        },\n+    )\n+    assert response.status_code == 422\n+def test_login_success(client):\n+    client.post(\n+        \"/api/v1/auth/register\",\n+        json={\n+            \"email\": \"anand@example.com\",\n+            \"full_name\": \"Anand Reddy\",\n+            \"password\": \"StrongPassword123!\",\n+        },\n+    )\n+    response = client.post(\n+        \"/api/v1/auth/login\",\n+        json={\n+            \"email\": \"anand@example.com\",\n+            \"password\": \"StrongPassword123!\",\n+        },\n+    )\n+    assert response.status_code == 200\n+    assert response.json()[\"token_type\"] == \"bearer\"\n+    assert response.json()[\"access_token\"]\n+def test_login_wrong_password(client):\n+    client.post(\n+        \"/api/v1/auth/register\",\n+        json={\n+            \"email\": \"anand@example.com\",\n+            \"full_name\": \"Anand Reddy\",\n+            \"password\": \"StrongPassword123!\",\n+        },\n+    )\n+    response = client.post(\n+        \"/api/v1/auth/login\",\n+        json={\n+            \"email\": \"anand@example.com\",\n+            \"password\": \"WrongPassword123!\",\n+        },\n+    )\n+    assert response.status_code == 401\n+def test_login_nonexistent_email(client):\n+    response = client.post(\n+        \"/api/v1/auth/login\",\n+        json={\n+            \"email\": \"unknown@example.com\",\n+            \"password\": \"SomePassword123!\",\n+        },\n+    )\n+    assert response.status_code == 401\n+def test_current_user_without_token(client):\n+    response = client.get(\"/api/v1/auth/me\")\n+    assert response.status_code == 401\n+def test_current_user_with_valid_token(client):\n+    client.post(\n+        \"/api/v1/auth/register\",\n+        json={\n+            \"email\": \"anand@example.com\",\n+            \"full_name\": \"Anand Reddy\",\n+            \"password\": \"StrongPassword123!\",\n+        },\n+    )\n+    login_response = client.post(\n+        \"/api/v1/auth/login\",\n+        json={\n+            \"email\": \"anand@example.com\",\n+            \"password\": \"StrongPassword123!\",\n+        },\n+    )\n+    token = login_response.json()[\"access_token\"]\n+    response = client.get(\n+        \"/api/v1/auth/me\",\n+        headers={\"Authorization\": f\"Bearer {token}\"},\n+    )\n+    assert response.status_code == 200\n+    assert response.json()[\"email\"] == \"anand@example.com\"\n+    assert response.json()[\"full_name\"] == \"Anand Reddy\"\n+    assert \"password_hash\" not in response.json()\n+def test_current_user_with_invalid_token(client):\n+    response = client.get(\n+        \"/api/v1/auth/me\",\n+        headers={\"Authorization\": \"Bearer invalid.token.value\"},\n+    )\n+    assert response.status_code == 401\n",
+        "test_results": {
+          "passed": true,
+          "timed_out": false,
+          "exit_code": 0,
+          "tests": 58,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0,
+          "regression_tests": [
+            "backend/tests/test_auth_regression.py"
+          ],
+          "fails_without_fix": true,
+          "problem": null,
+          "output": "..........................................................               [100%]\n============================== warnings summary ===============================\n.venv\\Lib\\site-packages\\fastapi\\testclient.py:1\n  C:\\Users\\anand\\AppData\\Local\\Temp\\incidentops-evals-vnzimq1v\\ws\\5044439d-8f0a-47ae-87c9-f37356832eac\\backend\\.venv\\Lib\\site-packages\\fastapi\\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.\n    from starlette.testclient import TestClient as TestClient  # noqa\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n58 passed, 1 warning in 5.96s",
+          "duration_ms": 14403
+        }
+      }
+    },
+    {
+      "scenario": "order-item-subtotal",
+      "investigation_id": "050ae0df-77e3-42af-a3cc-35376af2f2bb",
+      "status": "completed",
+      "expected": {
+        "category": "code",
+        "file": "backend/src/incidentops_lab_api/models/order_item.py",
+        "function": "OrderItem.subtotal"
+      },
+      "category": "code",
+      "file": "backend/src/incidentops_lab_api/models/order_item.py",
+      "function": "OrderItem.subtotal",
+      "category_correct": true,
+      "file_correct": true,
+      "function_correct": true,
+      "confidence": 0.95,
+      "root_cause": "The subtotal property in the OrderItem SQLAlchemy model references self.price instead of self.unit_price, causing an AttributeError during Pydantic validation and a ValidationError for the missing subtotal field in OrderResponse.",
+      "report": {
+        "function_to_change": {
+          "file": "backend/src/incidentops_lab_api/models/order_item.py",
+          "function": "OrderItem.subtotal",
+          "symbol_id": "incidentops_lab_api.models.order_item:OrderItem.subtotal",
+          "verified": true
+        },
+        "evidence": [
+          {
+            "kind": "code",
+            "note": "OrderItem.subtotal property on line 77-78 uses self.price which does not exist on the OrderItem model.",
+            "symbol_id": "incidentops_lab_api.models.order_item:OrderItem.subtotal",
+            "file": "backend/src/incidentops_lab_api/models/order_item.py",
+            "line": 77,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "OrderResponse validates items via OrderItemResponse which requires subtotal. Field.",
+            "symbol_id": "incidentops_lab_api.api.schemas.order:OrderResponse",
+            "file": "backend/src/incidentops_lab_api/api/schemas/order.py",
+            "line": 32,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "The incident event shows a pydantic_core.ValidationError for items.0.subtotal missing, raised in get_user_orders at line 144.",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": "35a54bab-e529-473c-abd1-d9aee92b16c5",
+            "metric": null,
+            "verified": false,
+            "value": null
+          }
+        ],
+        "suggested_actions": [
+          "Fix the typo in OrderItem.subtotal by changing self.price to self.unit_price.",
+          "Add a test that validates an OrderResponse via model_validate to catch missing properties early."
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 19404,
+      "output_tokens": 4407,
+      "cost_usd": 0.0,
+      "latency_ms": 11298,
+      "llm_calls": 5,
+      "tools": [
+        "find_symbols_for_frames",
+        "get_incident_events",
+        "search_symbols",
+        "read_symbol_source",
+        "read_symbol_source",
+        "read_symbol_source",
+        "read_symbol_source"
+      ],
+      "remediation": {
+        "remediation_id": "5eb3d55c-f8e5-4178-9659-1c8a247b14d2",
+        "status": "awaiting_review",
+        "error": null,
+        "suite_passed": true,
+        "hidden_passed": true,
+        "suite_tests": 48,
+        "hidden_tests": 1,
+        "output": null,
+        "attempts": 1,
+        "input_tokens": 102341,
+        "output_tokens": 10474,
+        "cost_usd": 0.0,
+        "latency_ms": 39256,
+        "llm_calls": 10,
+        "tools": [
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "write_file",
+          "write_file",
+          "write_file",
+          "write_file",
+          "run_tests"
+        ],
+        "diff": "diff --git a/backend/src/incidentops_lab_api/models/order_item.py b/backend/src/incidentops_lab_api/models/order_item.py\nindex c03e6d8..74005ed 100644\n--- a/backend/src/incidentops_lab_api/models/order_item.py\n+++ b/backend/src/incidentops_lab_api/models/order_item.py\n@@ -75,4 +75,4 @@ class OrderItem(Base):\n \n     @property\n     def subtotal(self) -> Decimal:\n-        return self.price * self.quantity\n+        return self.unit_price * self.quantity\ndiff --git a/backend/tests/test_orders_regression.py b/backend/tests/test_orders_regression.py\nnew file mode 100644\nindex 0000000..eb4b858\n--- /dev/null\n+++ b/backend/tests/test_orders_regression.py\n@@ -0,0 +1,31 @@\n+from decimal import Decimal\n+from test_cart import create_customer_token, create_product\n+def test_list_orders_includes_subtotal(client, admin_token):\n+    admin = admin_token()\n+    product_response = create_product(client, admin, stock_quantity=10)\n+    assert product_response.status_code == 201\n+    product = product_response.json()\n+    product_id = product[\"id\"]\n+    token = create_customer_token(client)\n+    headers = {\"Authorization\": f\"Bearer {token}\"}\n+    client.post(\n+        \"/api/v1/cart/items\",\n+        headers={\"Authorization\": f\"Bearer {token}\"},\n+        json={\n+            \"product_id\": product_id,\n+            \"quantity\": 1,\n+        },\n+    )\n+    checkout_response = client.post(\n+        \"/api/v1/orders/checkout\",\n+        headers=headers,\n+    )\n+    assert checkout_response.status_code == 200\n+    list_response = client.get(\"/api/v1/orders\", headers=headers)\n+    assert list_response.status_code == 200\n+    orders = list_response.json()\n+    assert len(orders) == 1\n+    order_item = orders[0][\"items\"][0]\n+    assert \"subtotal\" in order_item\n+    expected_subtotal = Decimal(product[\"price\"]) * 1\n+    assert Decimal(order_item[\"subtotal\"]) == expected_subtotal\n",
+        "test_results": {
+          "passed": true,
+          "timed_out": false,
+          "exit_code": 0,
+          "tests": 49,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0,
+          "regression_tests": [
+            "backend/tests/test_orders_regression.py"
+          ],
+          "fails_without_fix": true,
+          "problem": null,
+          "output": ".................................................                        [100%]\n============================== warnings summary ===============================\n.venv\\Lib\\site-packages\\fastapi\\testclient.py:1\n  C:\\Users\\anand\\AppData\\Local\\Temp\\incidentops-evals-9ttefx9s\\ws\\5eb3d55c-f8e5-4178-9659-1c8a247b14d2\\backend\\.venv\\Lib\\site-packages\\fastapi\\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.\n    from starlette.testclient import TestClient as TestClient  # noqa\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n49 passed, 1 warning in 5.02s",
+          "duration_ms": 13297
+        }
+      }
+    },
+    {
+      "scenario": "order-item-subtotal",
+      "investigation_id": "41f1dbfb-42a0-4051-8a68-f5a46ea48604",
+      "status": "completed",
+      "expected": {
+        "category": "code",
+        "file": "backend/src/incidentops_lab_api/models/order_item.py",
+        "function": "OrderItem.subtotal"
+      },
+      "category": "code",
+      "file": "backend/src/incidentops_lab_api/models/order_item.py",
+      "function": "OrderItem.subtotal",
+      "category_correct": true,
+      "file_correct": true,
+      "function_correct": true,
+      "confidence": 0.95,
+      "root_cause": "The OrderItem model's subtotal property (backend/src/incidentops_lab_api/models/order_item.py) references self.price, which does not exist on the model (the column is unit_price). This raises an AttributeError when Pydantic tries to read subtotal from OrderItem instances during OrderResponse validation with from_attributes=True, causing a ValidationError: Field required for items.0.subtotal.",
+      "report": {
+        "function_to_change": {
+          "file": "backend/src/incidentops_lab_api/models/order_item.py",
+          "function": "OrderItem.subtotal",
+          "symbol_id": "incidentops_lab_api.models.order_item:OrderItem.subtotal",
+          "verified": true
+        },
+        "evidence": [
+          {
+            "kind": "code",
+            "note": "OrderItem.subtotal property uses self.price which is not a mapped attribute or column on OrderItem",
+            "symbol_id": "incidentops_lab_api.models.order_item:OrderItem.subtotal",
+            "file": "backend/src/incidentops_lab_api/models/order_item.py",
+            "line": 77,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "OrderItemResponse requires subtotal: Decimal and OrderResponse uses from_attributes=True to validate nested items from SQLAlchemy Order instances",
+            "symbol_id": "incidentops_lab_api.api.schemas.order:OrderItemResponse",
+            "file": "backend/src/incidentops_lab_api/api/schemas/order.py",
+            "line": 13,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "event",
+            "note": "ValidationError on GET /api/v1/orders with message indicating missing subtotal in items.0",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": "c4c0e40c-016e-478c-a175-2f56e7970ec3",
+            "metric": null,
+            "verified": true,
+            "value": null
+          }
+        ],
+        "suggested_actions": [
+          "Fix the typo in OrderItem.subtotal: change self.price to self.unit_price",
+          "Deploy the fix and verify the /api/v1/orders endpoint returns 200"
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 29513,
+      "output_tokens": 4857,
+      "cost_usd": 0.0,
+      "latency_ms": 15875,
+      "llm_calls": 6,
+      "tools": [
+        "find_symbols_for_frames",
+        "get_incident_events",
+        "get_symbol_overview",
+        "read_symbol_source",
+        "search_symbols",
+        "search_symbols",
+        "read_symbol_source",
+        "read_symbol_source",
+        "read_symbol_source"
+      ],
+      "remediation": {
+        "remediation_id": "cf0ec138-cfe4-4c26-a603-aaad34e51b14",
+        "status": "failed",
+        "error": "The tests did not pass in 3 runs",
+        "suite_passed": true,
+        "hidden_passed": true,
+        "suite_tests": 48,
+        "hidden_tests": 1,
+        "output": null,
+        "attempts": 3,
+        "input_tokens": 144493,
+        "output_tokens": 6798,
+        "cost_usd": 0.0,
+        "latency_ms": 44307,
+        "llm_calls": 15,
+        "tools": [
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "run_tests",
+          "write_file",
+          "write_file",
+          "run_tests",
+          "write_file",
+          "run_tests",
+          "read_file",
+          "read_file",
+          "write_file",
+          "run_tests"
+        ],
+        "diff": "diff --git a/backend/src/incidentops_lab_api/models/order_item.py b/backend/src/incidentops_lab_api/models/order_item.py\nindex c03e6d8..74005ed 100644\n--- a/backend/src/incidentops_lab_api/models/order_item.py\n+++ b/backend/src/incidentops_lab_api/models/order_item.py\n@@ -75,4 +75,4 @@ class OrderItem(Base):\n \n     @property\n     def subtotal(self) -> Decimal:\n-        return self.price * self.quantity\n+        return self.unit_price * self.quantity\ndiff --git a/backend/tests/test_orders_validation.py b/backend/tests/test_orders_validation.py\nnew file mode 100644\nindex 0000000..27e096a\n--- /dev/null\n+++ b/backend/tests/test_orders_validation.py\n@@ -0,0 +1,74 @@\n+import uuid\n+\n+def create_customer_token(client, email=\"customer@example.com\"):\n+    client.post(\n+        \"/api/v1/auth/register\",\n+        json={\n+            \"email\": email,\n+            \"full_name\": \"Test Customer\",\n+            \"password\": \"CustomerPassword123!\",\n+        },\n+    )\n+    response = client.post(\n+        \"/api/v1/auth/login\",\n+        json={\n+            \"email\": email,\n+            \"password\": \"CustomerPassword123!\",\n+        },\n+    )\n+    return response.json()[\"access_token\"]\n+\n+def create_product(client, admin_token, stock_quantity=10):\n+    return client.post(\n+        \"/api/v1/products\",\n+        headers={\"Authorization\": f\"Bearer {admin_token}\"},\n+        json={\n+            \"name\": \"Gaming Laptop\",\n+            \"description\": \"High-performance gaming laptop\",\n+            \"sku\": \"LAPTOP-001\",\n+            \"price\": \"74999.99\",\n+            \"stock_quantity\": stock_quantity,\n+            \"category\": \"Electronics\",\n+        },\n+    )\n+\n+def add_to_cart(client, token, product_id, quantity=1):\n+    return client.post(\n+        \"/api/v1/cart/items\",\n+        headers={\"Authorization\": f\"Bearer {token}\"},\n+        json={\n+            \"product_id\": product_id,\n+            \"quantity\": quantity,\n+        },\n+    )\n+\n+def test_list_orders_returns_200_with_subtotal(client, admin_token):\n+    admin = admin_token()\n+    product_response = create_product(client, admin, stock_quantity=10)\n+    assert product_response.status_code == 201\n+    product = product_response.json()\n+    product_id = product[\"id\"]\n+    token = create_customer_token(client)\n+    headers = {\"Authorization\": f\"Bearer {token}\"}\n+    add_to_cart(\n+        client,\n+        token,\n+        product_id,\n+        quantity=2,\n+    )\n+    checkout_response = client.post(\n+        \"/api/v1/orders/checkout\",\n+        headers=headers,\n+    )\n+    assert checkout_response.status_code == 200\n+    # This endpoint previously raised a 500 due to OrderItem.subtotal\n+    # referencing self.price instead of self.unit_price.\n+    list_response = client.get(\n+        \"/api/v1/orders\",\n+        headers=headers,\n+    )\n+    assert list_response.status_code == 200\n+    orders = list_response.json()\n+    assert len(orders) == 1\n+    order_item = orders[0][\"items\"][0]\n+    assert Decimal(order_item[\"subtotal\"]) == Decimal(order_item[\"unit_price\"]) * 2\n",
+        "test_results": {
+          "passed": false,
+          "timed_out": false,
+          "exit_code": 1,
+          "tests": 49,
+          "failures": 1,
+          "errors": 0,
+          "skipped": 0,
+          "regression_tests": [
+            "backend/tests/test_orders_validation.py"
+          ],
+          "fails_without_fix": null,
+          "problem": "The test suite failed",
+          "output": "r/api/v1/products \\\"HTTP/1.1 201 Created\\\"\", \"request_id\": \"-\"}\n{\"timestamp\": \"2026-12-13T13:29:47.439356+00:00\", \"level\": \"INFO\", \"logger\": \"incidentops_lab_api.main\", \"message\": \"Request received: POST /api/v1/auth/register\", \"request_id\": \"1d495041-f492-4708-ba44-d6a6ebc7ab85\"}\n{\"timestamp\": \"2026-12-13T13:29:47.490205+00:00\", \"level\": \"INFO\", \"logger\": \"incidentops_lab_api.main\", \"message\": \"Request completed: 201\", \"request_id\": \"1d495041-f492-4708-ba44-d6a6ebc7ab85\", \"duration_ms\": 50.6}\n{\"timestamp\": \"2026-12-13T13:29:47.490755+00:00\", \"level\": \"INFO\", \"logger\": \"httpx\", \"message\": \"HTTP Request: POST http://testserver/api/v1/auth/register \\\"HTTP/1.1 201 Created\\\"\", \"request_id\": \"-\"}\n{\"timestamp\": \"2026-12-13T13:29:47.493414+00:00\", \"level\": \"INFO\", \"logger\": \"incidentops_lab_api.main\", \"message\": \"Request received: POST /api/v1/auth/login\", \"request_id\": \"6f5647f6-4181-4a19-bdd3-27abd7bf8dcb\"}\n{\"timestamp\": \"2026-12-13T13:29:47.528303+00:00\", \"level\": \"INFO\", \"logger\": \"incidentops_lab_api.main\", \"message\": \"Request completed: 200\", \"request_id\": \"6f5647f6-4181-4a19-bdd3-27abd7bf8dcb\", \"duration_ms\": 43.61}\n{\"timestamp\": \"2026-12-13T13:29:47.528303+00:00\", \"level\": \"INFO\", \"logger\": \"httpx\", \"message\": \"HTTP Request: POST http://testserver/api/v1/auth/login \\\"HTTP/1.1 200 OK\\\"\", \"request_id\": \"-\"}\n{\"timestamp\": \"2026-12-13T13:29:47.540976+00:00\", \"level\": \"INFO\", \"logger\": \"incidentops_lab_api.main\", \"message\": \"Request received: POST /api/v1/cart/items\", \"request_id\": \"21adc2db-d28e-4b81-a436-f1675ce678e8\"}\n{\"timestamp\": \"2026-12-13T13:29:47.563676+00:00\", \"level\": \"INFO\", \"logger\": \"incidentops_lab_api.main\", \"message\": \"Request completed: 200\", \"request_id\": \"21adc2db-d28e-4b81-a436-f1675ce678e8\", \"duration_ms\": 22.75}\n{\"timestamp\": \"2026-12-13T13:29:47.563676+00:00\", \"level\": \"INFO\", \"logger\": \"httpx\", \"message\": \"HTTP Request: POST http://testserver/api/v1/cart/items \\\"HTTP/1.1 200 OK\\\"\", \"request_id\": \"-\"}\n{\"timestamp\": \"2026-12-13T13:29:47.566864+00:00\", \"level\": \"INFO\", \"logger\": \"incidentops_lab_api.main\", \"message\": \"Request received: POST /api/v1/orders/checkout\", \"request_id\": \"581d02b6-7157-486b-ac87-8e3a7f31c722\"}\n{\"timestamp\": \"2026-12-13T13:29:47.584622+00:00\", \"level\": \"INFO\", \"logger\": \"incidentops_lab_api.main\", \"message\": \"Request completed: 200\", \"request_id\": \"581d02b6-7157-486b-ac87-8e3a7f31c722\", \"duration_ms\": 17.35}\n{\"timestamp\": \"2026-12-13T13:29:47.584622+00:00\", \"level\": \"INFO\", \"logger\": \"httpx\", \"message\": \"HTTP Request: POST http://testserver/api/v1/orders/checkout \\\"HTTP/1.1 200 OK\\\"\", \"request_id\": \"-\"}\n{\"timestamp\": \"2026-12-13T13:29:47.587870+00:00\", \"level\": \"INFO\", \"logger\": \"incidentops_lab_api.main\", \"message\": \"Request received: GET /api/v1/orders\", \"request_id\": \"f3967cbf-178d-4d4a-b2d1-ed710dcf7dee\"}\n{\"timestamp\": \"2026-12-13T13:29:47.594681+00:00\", \"level\": \"INFO\", \"logger\": \"incidentops_lab_api.main\", \"message\": \"Request completed: 200\", \"request_id\": \"f3967cbf-178d-4d4a-b2d1-ed710dcf7dee\", \"duration_ms\": 6.63}\n{\"timestamp\": \"2026-12-13T13:29:47.594681+00:00\", \"level\": \"INFO\", \"logger\": \"httpx\", \"message\": \"HTTP Request: GET http://testserver/api/v1/orders \\\"HTTP/1.1 200 OK\\\"\", \"request_id\": \"-\"}\n------------------------------ Captured log call ------------------------------\nINFO     incidentops_lab_api.main:main.py:79 Request received: POST /api/v1/products\nINFO     incidentops_lab_api.main:main.py:120 Request completed: 201\nINFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/products \"HTTP/1.1 201 Created\"\nINFO     incidentops_lab_api.main:main.py:79 Request received: POST /api/v1/auth/register\nINFO     incidentops_lab_api.main:main.py:120 Request completed: 201\nINFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/auth/register \"HTTP/1.1 201 Created\"\nINFO     incidentops_lab_api.main:main.py:79 Request received: POST /api/v1/auth/login\nINFO     incidentops_lab_api.main:main.py:120 Request completed: 200\nINFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/auth/login \"HTTP/1.1 200 OK\"\nINFO     incidentops_lab_api.main:main.py:79 Request received: POST /api/v1/cart/items\nINFO     incidentops_lab_api.main:main.py:120 Request completed: 200\nINFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/cart/items \"HTTP/1.1 200 OK\"\nINFO     incidentops_lab_api.main:main.py:79 Request received: POST /api/v1/orders/checkout\nINFO     incidentops_lab_api.main:main.py:120 Request completed: 200\nINFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/orders/checkout \"HTTP/1.1 200 OK\"\nINFO     incidentops_lab_api.main:main.py:79 Request received: GET /api/v1/orders\nINFO     incidentops_lab_api.main:main.py:120 Request completed: 200\nINFO     httpx:_client.py:1025 HTTP Request: GET http://testserver/api/v1/orders \"HTTP/1.1 200 OK\"\n-------------------------- Captured stderr teardown ---------------------------\n{\"timestamp\": \"2026-12-13T13:29:47.777615+00:00\", \"level\": \"INFO\", \"logger\": \"incidentops_lab_api.main\", \"message\": \"Application shutting down\", \"request_id\": \"-\"}\n---------------------------- Captured log teardown ----------------------------\nINFO     incidentops_lab_api.main:main.py:40 Application shutting down\n============================== warnings summary ===============================\n.venv\\Lib\\site-packages\\fastapi\\testclient.py:1\n  C:\\Users\\anand\\AppData\\Local\\Temp\\incidentops-evals-9ttefx9s\\ws\\cf0ec138-cfe4-4c26-a603-aaad34e51b14\\backend\\.venv\\Lib\\site-packages\\fastapi\\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.\n    from starlette.testclient import TestClient as TestClient  # noqa\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nFAILED tests/test_orders_validation.py::test_list_orders_returns_200_with_subtotal\n1 failed, 48 passed, 1 warning in 5.59s",
+          "duration_ms": 9082
+        }
+      }
+    },
+    {
+      "scenario": "order-item-subtotal",
+      "investigation_id": "ffc6b837-9efe-4749-83d6-0dda4d8feb29",
+      "status": "completed",
+      "expected": {
+        "category": "code",
+        "file": "backend/src/incidentops_lab_api/models/order_item.py",
+        "function": "OrderItem.subtotal"
+      },
+      "category": "code",
+      "file": "backend/src/incidentops_lab_api/models/order_item.py",
+      "function": "OrderItem.subtotal",
+      "category_correct": true,
+      "file_correct": true,
+      "function_correct": true,
+      "confidence": 0.95,
+      "root_cause": "The OrderItem model defines a subtotal property that computes self.price * self.quantity, but the actual database column is named unit_price rather than price. When Pydantic validates OrderResponse with from_attributes=True, it tries to read the subtotal attribute from the SQLAlchemy OrderItem object; the broken property causes Pydantic to report subtotal as a missing required field, resulting in a ValidationError and HTTP 500.",
+      "report": {
+        "function_to_change": {
+          "file": "backend/src/incidentops_lab_api/models/order_item.py",
+          "function": "OrderItem.subtotal",
+          "symbol_id": "incidentops_lab_api.models.order_item:OrderItem.subtotal",
+          "verified": true
+        },
+        "evidence": [
+          {
+            "kind": "code",
+            "note": "OrderItem.subtotal property references self.price which does not exist as a column; the column is unit_price",
+            "symbol_id": "incidentops_lab_api.models.order_item:OrderItem.subtotal",
+            "file": "backend/src/incidentops_lab_api/models/order_item.py",
+            "line": 77,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "event",
+            "note": "ValidationError on OrderResponse items.0.subtotal Field required during GET /api/v1/orders",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": "28187758-b1db-43f4-bc9a-6c520508e029",
+            "metric": null,
+            "verified": true,
+            "value": null
+          }
+        ],
+        "suggested_actions": [
+          "Fix the subtotal property in OrderItem to use self.unit_price instead of self.price",
+          "Add a database migration or verify existing data if unit_price values are missing"
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 40237,
+      "output_tokens": 3371,
+      "cost_usd": 0.0,
+      "latency_ms": 9433,
+      "llm_calls": 9,
+      "tools": [
+        "find_symbols_for_frames",
+        "get_incident_events",
+        "get_symbol_overview",
+        "read_symbol_source",
+        "search_symbols",
+        "read_symbol_source",
+        "read_symbol_source",
+        "read_symbol_source",
+        "read_symbol_source"
+      ],
+      "remediation": {
+        "remediation_id": "ca8a6b49-d346-4bb0-974f-f708ac3f9f8c",
+        "status": "awaiting_review",
+        "error": null,
+        "suite_passed": true,
+        "hidden_passed": true,
+        "suite_tests": 48,
+        "hidden_tests": 1,
+        "output": null,
+        "attempts": 1,
+        "input_tokens": 99870,
+        "output_tokens": 5507,
+        "cost_usd": 0.0,
+        "latency_ms": 29826,
+        "llm_calls": 10,
+        "tools": [
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "run_tests",
+          "read_file",
+          "read_file",
+          "read_file",
+          "write_file",
+          "read_file",
+          "read_file",
+          "write_file",
+          "write_file",
+          "write_file",
+          "run_tests"
+        ],
+        "diff": "diff --git a/backend/src/incidentops_lab_api/models/order_item.py b/backend/src/incidentops_lab_api/models/order_item.py\nindex c03e6d8..74005ed 100644\n--- a/backend/src/incidentops_lab_api/models/order_item.py\n+++ b/backend/src/incidentops_lab_api/models/order_item.py\n@@ -75,4 +75,4 @@ class OrderItem(Base):\n \n     @property\n     def subtotal(self) -> Decimal:\n-        return self.price * self.quantity\n+        return self.unit_price * self.quantity\ndiff --git a/backend/tests/test_orders_regression.py b/backend/tests/test_orders_regression.py\nnew file mode 100644\nindex 0000000..36c2b4c\n--- /dev/null\n+++ b/backend/tests/test_orders_regression.py\n@@ -0,0 +1,40 @@\n+from decimal import Decimal\n+from test_cart import create_customer_token, create_product\n+def add_to_cart(client, token, product_id, quantity=1):\n+    return client.post(\n+        \"/api/v1/cart/items\",\n+        headers={\"Authorization\": f\"Bearer {token}\"},\n+        json={\n+            \"product_id\": product_id,\n+            \"quantity\": quantity,\n+        },\n+    )\n+\n+def test_list_orders_includes_subtotal(client, admin_token):\n+    admin = admin_token()\n+    product_response = create_product(client, admin, stock_quantity=10)\n+    assert product_response.status_code == 201\n+    product = product_response.json()\n+    product_id = product[\"id\"]\n+    token = create_customer_token(client)\n+    headers = {\"Authorization\": f\"Bearer {token}\"}\n+    cart_response = add_to_cart(\n+        client,\n+        token,\n+        product_id,\n+        quantity=2,\n+    )\n+    assert cart_response.status_code == 200\n+    checkout_response = client.post(\n+        \"/api/v1/orders/checkout\",\n+        headers=headers,\n+    )\n+    assert checkout_response.status_code == 200\n+    order = checkout_response.json()\n+    assert len(order[\"items\"]) == 1\n+    order_item = order[\"items\"][0]\n+    # Regression test: OrderItem.subtotal must use unit_price,\n+    # otherwise Pydantic validation of OrderResponse via from_attributes=True\n+    # raises a ValidationError causing HTTP 500.\n+    assert \"subtotal\" in order_item\n+    assert Decimal(str(order_item[\"subtotal\"])) == Decimal(str(order_item[\"unit_price\"])) * 2\n",
+        "test_results": {
+          "passed": true,
+          "timed_out": false,
+          "exit_code": 0,
+          "tests": 49,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0,
+          "regression_tests": [
+            "backend/tests/test_orders_regression.py"
+          ],
+          "fails_without_fix": true,
+          "problem": null,
+          "output": ".................................................                        [100%]\n============================== warnings summary ===============================\n.venv\\Lib\\site-packages\\fastapi\\testclient.py:1\n  C:\\Users\\anand\\AppData\\Local\\Temp\\incidentops-evals-9ttefx9s\\ws\\ca8a6b49-d346-4bb0-974f-f708ac3f9f8c\\backend\\.venv\\Lib\\site-packages\\fastapi\\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.\n    from starlette.testclient import TestClient as TestClient  # noqa\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n49 passed, 1 warning in 5.12s",
+          "duration_ms": 13110
+        }
+      }
+    },
+    {
+      "scenario": "product-list-swapped-return",
+      "investigation_id": "b323df8f-2453-4071-b184-8ae363cd560f",
+      "status": "completed",
+      "expected": {
+        "category": "code",
+        "file": "backend/src/incidentops_lab_api/services/product_service.py",
+        "function": "list_products"
+      },
+      "category": "code",
+      "file": "backend/src/incidentops_lab_api/services/product_service.py",
+      "function": "list_products",
+      "category_correct": true,
+      "file_correct": true,
+      "function_correct": true,
+      "confidence": 0.95,
+      "root_cause": "In backend/src/incidentops_lab_api/services/product_service.py, the list_products function returns (total or 0, list(result.scalars().all())) on line 64, but the caller in list_products_endpoint unpacks it as (products, total). This swaps the product list and the total count, causing Pydantic to receive an int where a list is expected for 'items' and a list where an int is expected for 'total'.",
+      "report": {
+        "function_to_change": {
+          "file": "backend/src/incidentops_lab_api/services/product_service.py",
+          "function": "list_products",
+          "symbol_id": "incidentops_lab_api.services.product_service:list_products",
+          "verified": true
+        },
+        "evidence": [
+          {
+            "kind": "event",
+            "note": "The exception shows ValidationErrors: items expected a list but received int 1, and total expected an int but received a list.",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": "69e84433-348b-4557-b56b-b81b5d15d3cc",
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "list_products returns total first, then the product list, but the caller unpacks as products, total.",
+            "symbol_id": "incidentops_lab_api.services.product_service:list_products",
+            "file": "backend/src/incidentops_lab_api/services/product_service.py",
+            "line": 64,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "list_products_endpoint unpacks the tuple as products, total = await list_products(...).",
+            "symbol_id": "incidentops_lab_api.api.routes.products:list_products_endpoint",
+            "file": "backend/src/incidentops_lab_api/api/routes/products.py",
+            "line": 57,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          }
+        ],
+        "suggested_actions": [
+          "Fix the return statement in list_products to return list(result.scalars().all()), total or 0",
+          "Add a unit test for list_products to assert the order of returned tuple elements",
+          "Review other callers of list_products for similar unpacking assumptions"
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 31421,
+      "output_tokens": 3965,
+      "cost_usd": 0.0,
+      "latency_ms": 10148,
+      "llm_calls": 9,
+      "tools": [
+        "get_incident_events",
+        "find_symbols_for_frames",
+        "get_symbol_overview",
+        "read_symbol_source",
+        "find_symbols_for_frames",
+        "get_neighbors",
+        "get_symbol_overview",
+        "read_symbol_source"
+      ],
+      "remediation": {
+        "remediation_id": "fd58de13-a468-4aa5-815f-85eb46334a4d",
+        "status": "awaiting_review",
+        "error": null,
+        "suite_passed": true,
+        "hidden_passed": true,
+        "suite_tests": 48,
+        "hidden_tests": 2,
+        "output": null,
+        "attempts": 3,
+        "input_tokens": 90423,
+        "output_tokens": 3415,
+        "cost_usd": 0.0,
+        "latency_ms": 43740,
+        "llm_calls": 12,
+        "tools": [
+          "get_symbol_overview",
+          "get_symbol_overview",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "run_tests",
+          "write_file",
+          "run_tests",
+          "write_file",
+          "run_tests",
+          "write_file",
+          "run_tests",
+          "read_file",
+          "write_file",
+          "run_tests"
+        ],
+        "diff": "diff --git a/backend/src/incidentops_lab_api/services/product_service.py b/backend/src/incidentops_lab_api/services/product_service.py\nindex ef6191e..0a6704c 100644\n--- a/backend/src/incidentops_lab_api/services/product_service.py\n+++ b/backend/src/incidentops_lab_api/services/product_service.py\n@@ -61,7 +61,7 @@ async def list_products(\n         query.order_by(Product.created_at.desc()).offset(skip).limit(limit)\n     )\n \n-    return total or 0, list(result.scalars().all())\n+    return list(result.scalars().all()), total or 0\n \n \n async def update_product(\ndiff --git a/backend/tests/test_products_regression.py b/backend/tests/test_products_regression.py\nnew file mode 100644\nindex 0000000..2f1f74d\n--- /dev/null\n+++ b/backend/tests/test_products_regression.py\n@@ -0,0 +1,10 @@\n+import pytest\n+from incidentops_lab_api.services.product_service import list_products\n+\n+@pytest.mark.anyio\n+async def test_list_products_returns_list_then_total(test_session_factory):\n+    async with test_session_factory() as db:\n+        products, total = await list_products(db)\n+        assert isinstance(products, list)\n+        assert isinstance(total, int)\n+        assert total >= 0\n",
+        "test_results": {
+          "passed": true,
+          "timed_out": false,
+          "exit_code": 0,
+          "tests": 49,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0,
+          "regression_tests": [
+            "backend/tests/test_products_regression.py"
+          ],
+          "fails_without_fix": true,
+          "problem": null,
+          "output": ".................................................                        [100%]\n============================== warnings summary ===============================\n.venv\\Lib\\site-packages\\fastapi\\testclient.py:1\n  C:\\Users\\anand\\AppData\\Local\\Temp\\incidentops-evals-jjxfu7x1\\ws\\fd58de13-a468-4aa5-815f-85eb46334a4d\\backend\\.venv\\Lib\\site-packages\\fastapi\\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.\n    from starlette.testclient import TestClient as TestClient  # noqa\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n49 passed, 1 warning in 4.67s",
+          "duration_ms": 12341
+        }
+      }
+    },
+    {
+      "scenario": "product-list-swapped-return",
+      "investigation_id": "06aa9eae-1fee-4e3e-bb3e-76f1b4f6fc1e",
+      "status": "completed",
+      "expected": {
+        "category": "code",
+        "file": "backend/src/incidentops_lab_api/services/product_service.py",
+        "function": "list_products"
+      },
+      "category": "code",
+      "file": "backend/src/incidentops_lab_api/api/routes/products.py",
+      "function": "list_products_endpoint",
+      "category_correct": true,
+      "file_correct": false,
+      "function_correct": false,
+      "confidence": 0.95,
+      "root_cause": "In list_products_endpoint (backend/src/incidentops_lab_api/api/routes/products.py), the tuple returned by list_products is unpacked in reverse order: `products, total = await list_products(...)` instead of `total, products = ...`. Because list_products returns `(total, products)`, this causes `products` to receive the integer count and `total` to receive the list of Product objects, triggering a Pydantic ValidationError when serializing ProductListResponse.",
+      "report": {
+        "function_to_change": {
+          "file": "backend/src/incidentops_lab_api/api/routes/products.py",
+          "function": "list_products_endpoint",
+          "symbol_id": "incidentops_lab_api.api.routes.products:list_products_endpoint",
+          "verified": true
+        },
+        "evidence": [
+          {
+            "kind": "code",
+            "note": "list_products returns a tuple (total, products) as seen on line 64: `return total or 0, list(result.scalars().all())`",
+            "symbol_id": "incidentops_lab_api.services.product_service:list_products",
+            "file": "backend/src/incidentops_lab_api/services/product_service.py",
+            "line": 64,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "list_products_endpoint unpacks the tuple in reverse order on line 57: `products, total = await list_products(...)`, assigning the integer total to `products` and the product list to `total`",
+            "symbol_id": "incidentops_lab_api.api.routes.products:list_products_endpoint",
+            "file": "backend/src/incidentops_lab_api/api/routes/products.py",
+            "line": 57,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "event",
+            "note": "The Pydantic ValidationError explicitly reports: items expected a list but got int 1, and total expected an int but got a list",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": "db6570f7-915f-4d2b-b93d-c4cc61607370",
+            "metric": null,
+            "verified": false,
+            "value": null
+          }
+        ],
+        "suggested_actions": [
+          "Swap the tuple unpacking in list_products_endpoint from `products, total = ...` to `total, products = ...`",
+          "Run the existing test `test_list_products_publicly` to verify the fix",
+          "Deploy the fix and monitor /api/v1/products for 500 errors"
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 43308,
+      "output_tokens": 2342,
+      "cost_usd": 0.0,
+      "latency_ms": 7701,
+      "llm_calls": 9,
+      "tools": [
+        "find_symbols_for_frames",
+        "get_incident_events",
+        "read_symbol_source",
+        "search_symbols",
+        "search_symbols",
+        "read_symbol_source",
+        "get_neighbors",
+        "get_symbol_overview",
+        "read_symbol_source"
+      ],
+      "remediation": {
+        "remediation_id": "b47e2eaa-a182-4ce6-991d-babbd80484b0",
+        "status": "awaiting_review",
+        "error": null,
+        "suite_passed": true,
+        "hidden_passed": true,
+        "suite_tests": 48,
+        "hidden_tests": 2,
+        "output": null,
+        "attempts": 1,
+        "input_tokens": 31044,
+        "output_tokens": 3431,
+        "cost_usd": 0.0,
+        "latency_ms": 23379,
+        "llm_calls": 5,
+        "tools": [
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "write_file",
+          "run_tests",
+          "write_file",
+          "run_tests"
+        ],
+        "diff": "diff --git a/backend/src/incidentops_lab_api/api/routes/products.py b/backend/src/incidentops_lab_api/api/routes/products.py\nindex 48aa1c5..c1282a6 100644\n--- a/backend/src/incidentops_lab_api/api/routes/products.py\n+++ b/backend/src/incidentops_lab_api/api/routes/products.py\n@@ -54,7 +54,7 @@ async def list_products_endpoint(\n     category: str | None = None,\n     search: str | None = Query(default=None, max_length=100),\n ):\n-    products, total = await list_products(\n+    total, products = await list_products(\n         db,\n         skip=skip,\n         limit=limit,\ndiff --git a/backend/tests/test_products_regression.py b/backend/tests/test_products_regression.py\nnew file mode 100644\nindex 0000000..a2c24c3\n--- /dev/null\n+++ b/backend/tests/test_products_regression.py\n@@ -0,0 +1,7 @@\n+def test_list_products_returns_correct_types(client):\n+    \"\"\"Regression test: /api/v1/products must return a list for items and an int for total.\"\"\"\n+    response = client.get(\"/api/v1/products\")\n+    assert response.status_code == 200\n+    data = response.json()\n+    assert isinstance(data[\"items\"], list), f\"Expected items to be a list, got {type(data['items'])}\"\n+    assert isinstance(data[\"total\"], int), f\"Expected total to be an int, got {type(data['total'])}\"\n",
+        "test_results": {
+          "passed": true,
+          "timed_out": false,
+          "exit_code": 0,
+          "tests": 49,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0,
+          "regression_tests": [
+            "backend/tests/test_products_regression.py"
+          ],
+          "fails_without_fix": true,
+          "problem": null,
+          "output": ".................................................                        [100%]\n============================== warnings summary ===============================\n.venv\\Lib\\site-packages\\fastapi\\testclient.py:1\n  C:\\Users\\anand\\AppData\\Local\\Temp\\incidentops-evals-jjxfu7x1\\ws\\b47e2eaa-a182-4ce6-991d-babbd80484b0\\backend\\.venv\\Lib\\site-packages\\fastapi\\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.\n    from starlette.testclient import TestClient as TestClient  # noqa\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n49 passed, 1 warning in 4.69s",
+          "duration_ms": 12796
+        }
+      }
+    },
+    {
+      "scenario": "product-list-swapped-return",
+      "investigation_id": "e4d39306-6253-499e-8214-50f1d6b3d6de",
+      "status": "completed",
+      "expected": {
+        "category": "code",
+        "file": "backend/src/incidentops_lab_api/services/product_service.py",
+        "function": "list_products"
+      },
+      "category": "code",
+      "file": "backend/src/incidentops_lab_api/services/product_service.py",
+      "function": "list_products",
+      "category_correct": true,
+      "file_correct": true,
+      "function_correct": true,
+      "confidence": 1.0,
+      "root_cause": "The service function `incidentops_lab_api.services.product_service:list_products` returns the tuple in the wrong order: `return total or 0, list(result.scalars().all())`, which yields `(total, products)`. The endpoint `incidentops_lab_api.api.routes.products:list_products_endpoint` unpacks it as `products, total = ...`, assigning the integer total to `products` and the list of Product objects to `total`. Pydantic then fails validation because `items` receives an int and `total` receives a list.",
+      "report": {
+        "function_to_change": {
+          "file": "backend/src/incidentops_lab_api/services/product_service.py",
+          "function": "list_products",
+          "symbol_id": "incidentops_lab_api.services.product_service:list_products",
+          "verified": true
+        },
+        "evidence": [
+          {
+            "kind": "event",
+            "note": "HTTP 500 with pydantic_core.ValidationError raised in list_products_endpoint",
+            "symbol_id": null,
+            "file": null,
+            "line": null,
+            "event_id": "9a7d2e3c-c3ce-40ca-927f-0e2827b4b37d",
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "list_products returns (total or 0, list(result.scalars().all())) at line 64",
+            "symbol_id": "incidentops_lab_api.services.product_service:list_products",
+            "file": "backend/src/incidentops_lab_api/services/product_service.py",
+            "line": 64,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          },
+          {
+            "kind": "code",
+            "note": "list_products_endpoint unpacks as products, total = await list_products(...) at lines 57-63",
+            "symbol_id": "incidentops_lab_api.api.routes.products:list_products_endpoint",
+            "file": "backend/src/incidentops_lab_api/api/routes/products.py",
+            "line": 57,
+            "event_id": null,
+            "metric": null,
+            "verified": true,
+            "value": null
+          }
+        ],
+        "suggested_actions": [
+          "Change the return statement in `list_products` to `return list(result.scalars().all()), total or 0` so the order matches the endpoint unpacking and the ProductListResponse schema."
+        ],
+        "stop_reason": "finished"
+      },
+      "error": null,
+      "input_tokens": 20572,
+      "output_tokens": 2084,
+      "cost_usd": 0.0,
+      "latency_ms": 5491,
+      "llm_calls": 6,
+      "tools": [
+        "find_symbols_for_frames",
+        "get_incident_events",
+        "read_symbol_source",
+        "search_symbols",
+        "read_symbol_source"
+      ],
+      "remediation": {
+        "remediation_id": "c272a8fa-5e63-410d-b914-2dd608fd1b26",
+        "status": "awaiting_review",
+        "error": null,
+        "suite_passed": true,
+        "hidden_passed": true,
+        "suite_tests": 48,
+        "hidden_tests": 2,
+        "output": null,
+        "attempts": 1,
+        "input_tokens": 23742,
+        "output_tokens": 4886,
+        "cost_usd": 0.0,
+        "latency_ms": 27838,
+        "llm_calls": 4,
+        "tools": [
+          "get_symbol_overview",
+          "read_file",
+          "read_file",
+          "read_file",
+          "read_file",
+          "write_file",
+          "write_file",
+          "run_tests"
+        ],
+        "diff": "diff --git a/backend/src/incidentops_lab_api/services/product_service.py b/backend/src/incidentops_lab_api/services/product_service.py\nindex ef6191e..2116b0c 100644\n--- a/backend/src/incidentops_lab_api/services/product_service.py\n+++ b/backend/src/incidentops_lab_api/services/product_service.py\n@@ -60,8 +60,7 @@ async def list_products(\n     result = await db.execute(\n         query.order_by(Product.created_at.desc()).offset(skip).limit(limit)\n     )\n-\n-    return total or 0, list(result.scalars().all())\n+    return list(result.scalars().all()), total or 0\n \n \n async def update_product(\ndiff --git a/backend/tests/test_products_regression.py b/backend/tests/test_products_regression.py\nnew file mode 100644\nindex 0000000..bc8d893\n--- /dev/null\n+++ b/backend/tests/test_products_regression.py\n@@ -0,0 +1,32 @@\n+from uuid import UUID\n+\n+from incidentops_lab_api.models.user import User\n+from incidentops_lab_api.core.security import hash_password, create_access_token\n+\n+\n+def create_product_as_admin(client, token, sku=\"LAPTOP-001\"):\n+    return client.post(\n+        \"/api/v1/products\",\n+        headers={\"Authorization\": f\"Bearer {token}\"},\n+        json={\n+            \"name\": \"Gaming Laptop\",\n+            \"description\": \"High-performance gaming laptop\",\n+            \"sku\": sku,\n+            \"price\": \"74999.99\",\n+            \"stock_quantity\": 10,\n+            \"category\": \"Electronics\",\n+        },\n+    )\n+\n+\n+def test_list_products_returns_correct_order(client, admin_token):\n+    \"\"\"Regression test: list_products_endpoint must receive (products, total).\"\"\"\n+    token = admin_token()\n+    create_product_as_admin(client, token)\n+    response = client.get(\"/api/v1/products\")\n+    assert response.status_code == 200\n+    data = response.json()\n+    assert isinstance(data[\"items\"], list)\n+    assert len(data[\"items\"]) == 1\n+    assert data[\"items\"][0][\"name\"] == \"Gaming Laptop\"\n+    assert data[\"total\"] == 1\n",
+        "test_results": {
+          "passed": true,
+          "timed_out": false,
+          "exit_code": 0,
+          "tests": 49,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0,
+          "regression_tests": [
+            "backend/tests/test_products_regression.py"
+          ],
+          "fails_without_fix": true,
+          "problem": null,
+          "output": ".................................................                        [100%]\n============================== warnings summary ===============================\n.venv\\Lib\\site-packages\\fastapi\\testclient.py:1\n  C:\\Users\\anand\\AppData\\Local\\Temp\\incidentops-evals-jjxfu7x1\\ws\\c272a8fa-5e63-410d-b914-2dd608fd1b26\\backend\\.venv\\Lib\\site-packages\\fastapi\\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.\n    from starlette.testclient import TestClient as TestClient  # noqa\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n49 passed, 1 warning in 4.85s",
+          "duration_ms": 13000
+        }
+      }
+    }
+  ],
+  "ingestion_summaries": {
+    "cart-missing-return": {
+      "enabled": true,
+      "model": "sarvam-105b",
+      "nodes": 221,
+      "from_docstring": 26,
+      "from_cache": 187,
+      "generated": 0,
+      "failed": 0,
+      "without_summary": 8,
+      "llm_calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0.0,
+      "llm_seconds": 0.0,
+      "error": null
+    },
+    "checkout-oversell": {
+      "enabled": true,
+      "model": "sarvam-105b",
+      "nodes": 221,
+      "from_docstring": 26,
+      "from_cache": 187,
+      "generated": 0,
+      "failed": 0,
+      "without_summary": 8,
+      "llm_calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0.0,
+      "llm_seconds": 0.0,
+      "error": null
+    },
+    "checkout-wrong-attribute": {
+      "enabled": true,
+      "model": "sarvam-105b",
+      "nodes": 221,
+      "from_docstring": 26,
+      "from_cache": 187,
+      "generated": 0,
+      "failed": 0,
+      "without_summary": 8,
+      "llm_calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0.0,
+      "llm_seconds": 0.0,
+      "error": null
+    },
+    "login-unknown-email": {
+      "enabled": true,
+      "model": "sarvam-105b",
+      "nodes": 221,
+      "from_docstring": 26,
+      "from_cache": 187,
+      "generated": 0,
+      "failed": 0,
+      "without_summary": 8,
+      "llm_calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0.0,
+      "llm_seconds": 0.0,
+      "error": null
+    },
+    "order-item-subtotal": {
+      "enabled": true,
+      "model": "sarvam-105b",
+      "nodes": 221,
+      "from_docstring": 26,
+      "from_cache": 187,
+      "generated": 0,
+      "failed": 0,
+      "without_summary": 8,
+      "llm_calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0.0,
+      "llm_seconds": 0.0,
+      "error": null
+    },
+    "product-list-swapped-return": {
+      "enabled": true,
+      "model": "sarvam-105b",
+      "nodes": 221,
+      "from_docstring": 26,
+      "from_cache": 187,
+      "generated": 0,
+      "failed": 0,
+      "without_summary": 8,
+      "llm_calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0.0,
+      "llm_seconds": 0.0,
+      "error": null
+    }
+  }
+}

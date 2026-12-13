@@ -113,7 +113,7 @@ GITHUB_TOKEN=<token>
 
 - Use a fine-grained token for the lab repository only, with *Contents: read and write* and *Pull requests: read and write*.
 - The commit the fix is based on must be on the repository's default branch on GitHub. For a demo with a planted bug, the bug has to be pushed there first; otherwise approving fails with a message and can be repeated after the push.
-- Review and decide through the API (Swagger `/docs`) until plan Step 16:
+- Review and decide on the investigation page of the dashboard, or through the API:
 
 ```bash
 curl -X POST localhost:8000/api/v1/remediations/<id>/reject -H "Content-Type: application/json" -d '{"comment": "Also cover an empty cart."}'

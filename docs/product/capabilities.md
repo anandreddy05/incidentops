@@ -50,7 +50,7 @@ Maps README capabilities ([requirements](requirements.md) IDs) to the code as of
 | REM-1…2 | Patch proposals from a report, code found through the graph | ✅ `agents/coding_agent.py`, `services/remediation_service.py` (plan Step 12): starts after a confident code report or on request, if a human approved the agents for the incident |
 | REM-3 | Reviewable diffs | ✅ `remediations.diff`, `GET /api/v1/remediations/{id}`; reasoning and evidence are in the investigation's report |
 | REM-4 | Validation in an isolated clone | ⚠️ `services/workspace.py`: separate clone, the lab's whole suite. The tests run without an operating-system sandbox |
-| REM-5, REM-7 | Review, approval, revise on feedback | ✅ `services/review_service.py`, `POST /remediations/{id}/approve` and `/reject` (plan Step 13); at most 2 revisions. API only, buttons follow in Step 16 |
+| REM-5, REM-7 | Review, approval, revise on feedback | ✅ `services/review_service.py`, `POST /remediations/{id}/approve` and `/reject` (plan Step 13); at most 2 revisions. Also in the dashboard (plan Step 16) |
 | REM-6 | Regression test per fix | ✅ Required; must pass with the fix and fail without it, checked by the backend (plan Step 12) |
 | REM-8…9 | Branch + PR after approval; CI on the lab | ✅ `services/publish_service.py` (plan Step 13): `test_reviews.py`, and one real pull request on 2026-12-13. CI: workflow in the lab (plan Step 14), passed on that pull request. The dashboard links to the pull request but does not show the CI result |
 
@@ -78,7 +78,7 @@ Maps README capabilities ([requirements](requirements.md) IDs) to the code as of
 | Req | Capability | Status |
 |---|---|---|
 | EVAL-1…3 | Scenario set, scorecard, naive baseline | ✅ `backend/evals/` (plan Step 10): 9 scenarios; the graph-guided agent does not clearly beat the baseline ([results](../engineering/testing.md#results)) |
-| EVAL-4 | Fix success via hidden tests | 📋 plan Step 15 |
+| EVAL-4 | Fix success via hidden tests | ✅ `evals.run --fix` (plan Step 15): 15 of 18 on 2026-12-13, with large variation between runs ([results](../engineering/testing.md#fixes)) |
 | EVAL-5 | Metrics summary API | ✅ `GET /api/v1/metrics/summary` (plan Step 11), `tests/test_dashboard_api.py` |
 
 ## Dashboard
@@ -89,4 +89,4 @@ Maps README capabilities ([requirements](requirements.md) IDs) to the code as of
 | UI-2 | Source-code exploration | ⚠️ Only the code a report refers to (plan Step 11); exploration post-MVP |
 | UI-3 | Incidents, investigation timelines, evidence | ✅ `frontend/` (plan Step 11), verified in a browser |
 | UI-4 | Agent execution monitoring | ✅ Live step timeline and metrics page (plan Step 11), verified in a browser |
-| UI-5 | Diff, validation, approval and audit views | ⚠️ Diff, test results and steps on the investigation page; approval is plan Step 16 |
+| UI-5 | Diff, validation, approval and audit views | ⚠️ Diff, test results, steps and review on the investigation page (plan Step 16), verified in a browser. Past decisions are stored but not shown |

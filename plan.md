@@ -277,19 +277,23 @@ After the first fix the full suite gave 375 passed, 2 skipped; after the second 
 
 **Verified 2026-12-13:** with the owner's approval, `.github/workflows/tests.yml` was pushed to the lab's `main` (commit `26180f8`) and [pull request 1](https://github.com/anandreddy05/incidentops-lab/pull/1), opened by IncidentOps in Step 13, was closed and reopened to start CI: [the run](https://github.com/anandreddy05/incidentops-lab/actions/runs/49096832020) passed in 41 s. Before the push, `actionlint` was clean and the same install and test commands ran in Linux containers with a throwaway Postgres: pull request 1 merged into `main` 49 passed, `main` with the planted bug 8 failed and 40 passed, the commit before the bug 48 passed. The first reopen started no run: it came one second before GitHub had rebuilt the merge commit with the new workflow; the second one did. Dashboard: the fix shows its pull request; lint, type check and build clean, link checked in Edge against a stub API, not a real run. The CI status is not shown.
 
-### Step 15: Evals v2 ⬜
+### Step 15: Evals v2 ✅
 
-- [ ] Each code scenario gets `hidden_test.py`, which the agent never sees.
-- [ ] Scorecard adds: fix success (hidden test passes), existing suite still passes, attempts per fix, tokens/cost/latency per remediation.
+- [x] Each code scenario gets `hidden_test.py`, which the agent never sees.
+- [x] Scorecard adds: fix success (hidden test passes), existing suite still passes, attempts per fix, tokens/cost/latency per remediation.
 
 **Done when:** remediation scorecard recorded in [project-status.md](docs/project-status.md).
 
-### Step 16: Frontend v2 ⬜
+**Verified 2026-12-13:** `python -m evals.run --fix`, 6 code bugs × 3 on `sarvam-105b`, each from the incident to a checked fix: **15 of 18 fixes ready for review, and all 15 pass the hidden test and the lab's existing tests**; mean 1.7 test runs, 93,209 tokens, p50 36 s. The other 3 had the right code but no working regression test. Results vary a lot: 4 runs of the same agent shortly before, outside this scorecard, gave no reviewable fix ([testing.md](docs/engineering/testing.md#fixes)). `python -m evals.fixes`: every hidden test fails with the bug and passes without it. No trace contains text of a hidden test. `test_evals.py` (26). Found on the way: the evals had not started since the human decision was added, because their database lacked its columns; fixed.
 
-- [ ] Remediation view: Approve / Reject-with-comment. (PR link since Step 14. Diff, test results and attempts are on the investigation page since the Step 12 follow-up.)
+### Step 16: Frontend v2 ✅
+
+- [x] Remediation view: Approve / Reject-with-comment. (PR link since Step 14. Diff, test results and attempts are on the investigation page since the Step 12 follow-up.)
 - [x] Investigation page shows its remediation.
 
 **Done when:** the full flow, from error to PR, can be shown in the browser.
+
+**Verified 2026-12-13:** scripted in Edge with live `sarvam-105b`, throwaway databases and a lab clone with `cart-missing-return` committed, one run. The recorded events were posted to the API; everything after that was clicks: hand over to the agents → fix ready for review after 51 s → reject with a comment → revised after 18 s → approve → simulated GitHub failure shown, fix back in review → approve again → pull request link. GitHub was a local bare repository and a simulated API (the real one was used in Step 13); the pushed diff has the hash of the approved one. Also checked: a diff that changed since it was displayed is refused, and dropping a fix. No console errors; lab checkout hash unchanged; lint, type check and build clean.
 
 ---
 

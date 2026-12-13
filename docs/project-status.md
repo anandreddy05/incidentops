@@ -4,11 +4,11 @@
 
 ## Current plan step
 
-**Step 15: Evals v2** (not started). Milestone A is done. Step 0 (baseline), Step 1 (LLM provider check; Sarvam stays the provider), Step 2 (cross-file resolution), Step 3 (docstrings, signatures, decorators, routes, source hashes), Step 4 (stack traces in telemetry), Step 5 (knowledge graph in Neo4j) and Step 6 (summaries) ✅ 2026-12-11; Step 7 (agent observability), Step 8 (investigation agent), Step 9 (not-code branch), Step 10 (evals v1), Step 11 (frontend v1) and Step 12 (coding agent) ✅ 2026-12-12; Step 13 (human approval and push) and Step 14 (CI on the lab) ✅ 2026-12-13. Scope decided 2026-12-11: build the core incident flow as an MVP; onboarding features, revisions, auth and deployment are deferred.
+**Step 17: README and demo** (not started). Milestones A and B are done. Step 0 (baseline), Step 1 (LLM provider check; Sarvam stays the provider), Step 2 (cross-file resolution), Step 3 (docstrings, signatures, decorators, routes, source hashes), Step 4 (stack traces in telemetry), Step 5 (knowledge graph in Neo4j) and Step 6 (summaries) ✅ 2026-12-11; Step 7 (agent observability), Step 8 (investigation agent), Step 9 (not-code branch), Step 10 (evals v1), Step 11 (frontend v1) and Step 12 (coding agent) ✅ 2026-12-12; Step 13 (human approval and push), Step 14 (CI on the lab), Step 15 (evals v2) and Step 16 (frontend v2) ✅ 2026-12-13. Scope decided 2026-12-11: build the core incident flow as an MVP; onboarding features, revisions, auth and deployment are deferred.
 
 ## Summary
 
-IncidentOps is an early-stage backend. Measured against the README vision it is roughly 10–15% done; against the MVP in [plan.md](../plan.md) Steps 0–14 are done. Incident and telemetry intake work end to end with `incidentops-lab`, and unhandled lab errors arrive with the exception type and stack frames mapped to repository-relative paths. A Tree-sitter analyzer resolves cross-file calls with canonical symbol IDs, and `POST /api/v1/repositories/ingest` writes the result to Neo4j as the shared knowledge graph (files, classes, functions, imports, calls); a query service finds the symbol for a stack frame, its callers and callees, and its source. Ingestion also gives every function and class node a one- or two-sentence summary (from its docstring, or from Sarvam, cached in Postgres by source hash so re-ingestion costs no LLM calls). An LLM agent investigates incidents in the background: from the stack frames it follows the graph to the suspected functions, reads only their source, and stores a structured report with category, root cause, confidence, checked evidence and suggested actions, within a token budget. For failures outside the code it reads the service's metrics from the lab Prometheus. Only confident code reports may go on to remediation; the rest are marked `needs_review`. Every LLM and tool call of a traced run is recorded in Postgres (`agent_steps`) with tokens, cost, latency and errors. Evals measure the agent on 9 recorded failures against a naive baseline. Sarvam was verified live for tool calling, structured output and token usage. A Next.js dashboard shows incidents, stack traces, investigations with their code and agent steps, and metrics. If it is configured, a coding agent follows every confident code report: in a separate clone it writes a fix and a regression test, runs the lab's tests (at most 3 times) and stores the diff for review. The agent then waits, also across restarts. A human approves the fix, which pushes a branch and opens a pull request on GitHub, or rejects it with a comment, which the agent works in. Approving is possible through the API only.
+IncidentOps is an early-stage backend. Measured against the README vision it is roughly 10–15% done; against the MVP in [plan.md](../plan.md) Steps 0–16 are done. Incident and telemetry intake work end to end with `incidentops-lab`, and unhandled lab errors arrive with the exception type and stack frames mapped to repository-relative paths. A Tree-sitter analyzer resolves cross-file calls with canonical symbol IDs, and `POST /api/v1/repositories/ingest` writes the result to Neo4j as the shared knowledge graph (files, classes, functions, imports, calls); a query service finds the symbol for a stack frame, its callers and callees, and its source. Ingestion also gives every function and class node a one- or two-sentence summary (from its docstring, or from Sarvam, cached in Postgres by source hash so re-ingestion costs no LLM calls). An LLM agent investigates incidents in the background: from the stack frames it follows the graph to the suspected functions, reads only their source, and stores a structured report with category, root cause, confidence, checked evidence and suggested actions, within a token budget. For failures outside the code it reads the service's metrics from the lab Prometheus. Only confident code reports may go on to remediation; the rest are marked `needs_review`. Every LLM and tool call of a traced run is recorded in Postgres (`agent_steps`) with tokens, cost, latency and errors. Evals measure the agent on 9 recorded failures against a naive baseline. Sarvam was verified live for tool calling, structured output and token usage. A Next.js dashboard shows incidents, stack traces, investigations with their code and agent steps, and metrics. If it is configured, a coding agent follows every confident code report: in a separate clone it writes a fix and a regression test, runs the lab's tests (at most 3 times) and stores the diff for review. The agent then waits, also across restarts. A human approves the fix, which pushes a branch and opens a pull request on GitHub, or rejects it with a comment, which the agent works in. Both are possible in the dashboard.
 
 ## Eval results
 
@@ -23,6 +23,18 @@ IncidentOps is an early-stage backend. Measured against the README vision it is 
 
 **The graph-guided agent does not clearly beat the baseline on the lab**, a very small repository: two more right answers of 18, which is within the noise, for 26% more tokens. All 6 wrong answers passed the confidence gate. The report field `function_to_change`, added after the first evals, raised the right functions from 13 to 16 (graph) and 13 to 14 (naive).
 
+**Fixes** (Step 15), 2026-12-13, 6 code bugs × 3 runs, checked with hidden tests. Details: [testing.md](engineering/testing.md#fixes).
+
+| | |
+|---|---|
+| Fix success (hidden test passes) | 15/18 |
+| Existing tests pass | 15/18 |
+| Test runs per fix, mean | 1.7 |
+| Tokens per fix, mean | 93,209 |
+| Latency per fix, p50 / p95 | 36.2 s / 65.1 s |
+
+The other 3 had the right code but no working regression test. Results vary a lot: four runs of the same agent shortly before gave no reviewable fix; they are not in the table.
+
 ## Working (verified)
 
 | Functionality | Evidence |
@@ -35,6 +47,8 @@ IncidentOps is an early-stage backend. Measured against the README vision it is 
 | Dashboard (Step 11): incidents, investigations with live step timeline and code snippets, metrics; `GET /investigations/{id}/snippets`, `GET /metrics/summary` | `test_dashboard_api.py` (7). Verified in Edge on 2026-12-12 with a live Sarvam run on a planted bug: from error to metrics page in 24 s ([plan.md](../plan.md) Step 11) |
 | Coding agent (Step 12): workspace clone, 5 tools, guardrails in code, at most 3 test runs, diff and test results, `remediations` API | `test_workspace.py` (28) and `test_remediations.py` (27). Live on Sarvam on 2026-12-12: a correct minimal fix with passing tests for each of 4 planted bugs, 51,137 to 197,688 tokens, 38 to 124 s; one earlier run failed on a smaller budget; lab checkout unchanged by hash ([plan.md](../plan.md) Step 12). Single runs, not an eval |
 | Review of a fix (Step 13): `approvals`, approve and reject API, revision by the resumed agent, pause that survives a restart | `test_reviews.py` (22). Live on Sarvam on 2026-12-12, one run, with the API killed between the steps: fix → reject with comment → revised as asked (37 s, 38,017 tokens) → approve. On 2026-12-13 one fix was approved and published on the real GitHub ([pull request](https://github.com/anandreddy05/incidentops-lab/pull/1), [plan.md](../plan.md) Step 13) |
+| Remediation evals (Step 15): `evals.run --fix`, hidden test per code bug, `evals.fixes` to validate them | `test_evals.py` (26); 18 live runs; every hidden test fails with the bug and passes without it (2026-12-13) |
+| Review in the dashboard (Step 16): approve, reject with a comment, drop | Scripted in Edge on 2026-12-13 with live Sarvam, one run from posted events to the pull request link, with a simulated GitHub ([plan.md](../plan.md) Step 16) |
 | CI on the lab (Step 14): GitHub Actions runs the lab's backend tests on every pull request; the dashboard links to the pull request | [Passing run](https://github.com/anandreddy05/incidentops-lab/actions/runs/49096832020) on the pull request opened by IncidentOps, 2026-12-13. The same commands fail on `main` with the planted bug (8 failed, in a local container). Link checked in Edge against a stub API ([plan.md](../plan.md) Step 14) |
 | PostgreSQL schema and migrations | `alembic current` at head `8673899e0321`, and `alembic check` found no drift (2026-12-10) |
 | Neo4j connectivity | Driver connected. Optional at startup: `uvicorn` with Neo4j unreachable started and `/health` returned `degraded` (2026-12-11) |
@@ -51,7 +65,7 @@ IncidentOps is an early-stage backend. Measured against the README vision it is 
 
 - **Repository analysis:** runs end to end with cross-file resolution and is persisted to Neo4j by ingestion. Extracts docstrings, signatures, decorators, routes and source hashes; adds summaries. New summaries are saved only when the run's summary phase ends, so an interrupted run regenerates them. An ingestion interrupted by a restart stays `running` (no startup cleanup yet). Route paths lack `include_router` prefixes (`/api/v1`). Calls on instances (`obj.method()`) are not resolved (no type inference).
 - **Investigation quality:** see [Eval results](#eval-results). The confidence is not calibrated: every wrong root cause in the evals had 0.95 or more and passed the gate. The function to fix is in `function_to_change`; the first code evidence is often the crash site instead. The model sometimes mistypes the event ID or metric it cites (marked `verified: false`). A simple code bug took 68,514 tokens in one run, slightly over the budget of 60,000 because the report call comes on top.
-- **Coding agent:** the model's tests run without an operating-system sandbox. The backend checks that the regression test fails without the fix, not that it repeats the incident. Workspaces are never deleted. The dashboard shows the fix and its status but has no buttons to approve or reject it yet (Step 16). A revision that fails loses the fix before it.
+- **Coding agent:** the model's tests run without an operating-system sandbox. The backend checks that the regression test fails without the fix, not that it repeats the incident. Workspaces are never deleted. It often fails on its own regression test although the fix is right ([evals](engineering/testing.md#fixes)). A revision that fails loses the fix before it.
 - **Publishing fixes (Step 13):** works on the real GitHub (one pull request so far); automated tests use a local git remote and a simulated GitHub API.
 - **Outdated graph:** the agents read the code from the graph as of the last ingestion, and nothing warns if the repository changed since. On 2026-12-13 this made an investigation blame the wrong function.
 - **Incident grouping:** different database failures on one route share the exception type `sqlalchemy.exc.OperationalError`, so a stopped database and a wrong password join the same open incident.
@@ -63,7 +77,7 @@ Nothing at the moment.
 
 ## Missing
 
-**In the MVP plan:** remediation evals, approve and reject in the dashboard.
+**In the MVP plan:** README, demo video and the final docs pass (Step 17).
 
 **Deferred:** repository and revision model, public code-intelligence APIs, onboarding UI and Q&A, change impact, authentication, deployment, non-Python parsing. Full details: [capabilities.md](product/capabilities.md).
 
@@ -91,9 +105,9 @@ Nothing at the moment.
 | Check | Date | Result |
 |---|---|---|
 | `uv run pytest` (full, Neo4j and Postgres unreachable; before Step 12) | 2026-12-12 | **280 passed, 9 skipped** (2 `live`, 7 `neo4j`) in ~30 s |
-| `uv run pytest` (full, Neo4j running) | 2026-12-13 | **375 passed, 2 skipped**. `publish_service.py` and `test_reviews.py` were changed afterwards; only `test_reviews.py` was run again (22 passed) |
-| `uv run ruff check src tests evals` | 2026-12-12 | **Clean** |
-| `uv run ruff format --check src tests evals` | 2026-12-12 | **Clean** |
+| `uv run pytest` (full, Neo4j running) | 2026-12-13 | **383 passed, 2 skipped** |
+| `uv run ruff check src tests evals` | 2026-12-13 | **Clean** |
+| `uv run ruff format --check src tests evals` | 2026-12-13 | **Clean** |
 | Frontend: `npm run lint`, `typecheck`, `build` | 2026-12-13 | **Clean** |
 | `alembic check` | 2026-12-12 | No drift, at head `3c320f11fdb2` |
 | Live LLM call (`pytest tests/test_llm.py --live`) | 2026-12-11 | **2 passed** against `sarvam-105b` |
