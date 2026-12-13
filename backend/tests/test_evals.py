@@ -8,8 +8,24 @@ from pathlib import Path
 
 import pytest
 from agent_fakes import FakeChatModel, ai, ai_report
+from pydantic import SecretStr
+from remediation_fakes import (
+    BROKEN,
+    CODE,
+    FIXED,
+    READ,
+    RUN,
+    TEST_DATABASE_URL,
+    WRITE_FIX,
+    WRITE_TEST,
+    add_investigation,
+    create_repository,
+    use_own_interpreter,
+)
+from sqlalchemy import select, text
 
 from evals import run as evals_run
+from evals.fixes import check_fix, check_hidden_test, lab_test_database
 from evals.naive import NAIVE_PROMPT, build_naive_tools, read_repository_file
 from evals.scenarios import (
     SNAPSHOTS,
@@ -18,7 +34,13 @@ from evals.scenarios import (
     load_scenarios,
     patched_clone,
 )
-from evals.scoring import blamed_location, percentile, score, scorecard
+from evals.scoring import (
+    blamed_location,
+    percentile,
+    remediation_scorecard,
+    score,
+    scorecard,
+)
 from incidentops_api.agents import investigation_agent
 from incidentops_api.agents.investigation_agent import SYSTEM_PROMPT
 from incidentops_api.core.config import get_settings
@@ -117,6 +139,7 @@ def test_the_scenarios_are_complete():
         is_code = scenario.category == "code"
         assert (scenario.patch is not None) == is_code
         assert bool(scenario.file and scenario.function) == is_code
+        assert (scenario.hidden_test is not None) == is_code
         assert set(scenario.metrics) == set(SNAPSHOTS)
         assert all(set(values) == set(METRICS) for values in scenario.metrics.values())
         for event in scenario.events:
@@ -139,6 +162,9 @@ def test_patched_clone_leaves_the_lab_alone_and_is_deleted(lab, scenario):
         assert "item.cost" in (clone / "shop" / "orders.py").read_text()
         # The path must not give the answer away.
         assert scenario.name not in str(clone)
+        # The coding agent clones the last commit, so the bug has to be in it.
+        assert git(clone, "status", "--porcelain") == ""
+        assert "item.cost" in git(clone, "show", "HEAD:shop/orders.py")
 
     assert not clone.parent.exists()
     assert (lab / "shop" / "orders.py").read_text() == SOURCE
@@ -175,6 +201,19 @@ def test_fixture_metrics_reach_the_agent_by_snapshot(tmp_path, scenario):
     for _ in range(2):
         result = asyncio.run(context.get_metrics())
         assert [result[name]["requests"] for name in SNAPSHOTS] == [0.0, 1.0, 2.0]
+
+
+def test_an_older_database_gets_the_new_columns(tmp_path):
+    path = tmp_path / "evals.db"
+    with evals_run.open_database(path)() as db:
+        db.add(evals_run.Incident(title="old"))
+        db.flush()
+        db.execute(text("ALTER TABLE incidents DROP COLUMN handled_by"))
+        db.commit()
+
+    with evals_run.open_database(path)() as db:
+        (incident,) = db.scalars(select(evals_run.Incident))
+        assert (incident.title, incident.handled_by) == ("old", None)
 
 
 # Scoring
@@ -249,6 +288,147 @@ def test_scorecard_counts_failed_runs_as_wrong():
     assert card["tokens_mean"] == 100
     assert card["cost_usd_total"] == 1.5
     assert "2/3 (67%)" in evals_run.format_scorecard(card)
+
+
+# Fixes
+
+HIDDEN_TEST = (
+    "from orders import total\n\n\ndef test_empty():\n    assert total([]) == 0\n"
+)
+WRONG_FIX = BROKEN.replace("+ 1", "+ (not prices)")
+
+
+def diff_to(repository, content):
+    """The change that turns the broken code into ``content``, as a patch."""
+    original = (repository / CODE).read_bytes()
+    (repository / CODE).write_text(content, newline="\n")
+    # Not `git()`, which strips the final newline a patch needs.
+    diff = subprocess.run(
+        ["git", "-C", str(repository), "diff"], check=True, capture_output=True
+    ).stdout.decode()
+    (repository / CODE).write_bytes(original)
+    return diff
+
+
+@pytest.fixture
+def shop(tmp_path, monkeypatch):
+    """The broken repository of the coding agent's tests, checked for real but
+    without ``uv sync``.
+    """
+    use_own_interpreter(monkeypatch)
+    monkeypatch.setattr(
+        get_settings(), "lab_test_database_url", SecretStr(TEST_DATABASE_URL)
+    )
+    return create_repository(tmp_path / "shop")
+
+
+@pytest.fixture
+def hidden_test(tmp_path):
+    path = tmp_path / "hidden_test.py"
+    path.write_text(HIDDEN_TEST)
+    return path
+
+
+def test_check_fix_runs_the_hidden_test_on_the_fixed_code(shop, hidden_test):
+    right = check_fix(shop, diff_to(shop, FIXED), hidden_test)
+    wrong = check_fix(shop, diff_to(shop, WRONG_FIX), hidden_test)
+
+    assert (right["hidden_passed"], right["suite_passed"]) == (True, True)
+    assert right["output"] is None
+    # The repository's own tests do not notice this one.
+    assert (wrong["hidden_passed"], wrong["suite_passed"]) == (False, True)
+    assert "test_empty" in wrong["output"]
+    assert git(shop, "status", "--porcelain") == ""
+
+
+def test_check_fix_notices_a_broken_existing_test(shop, hidden_test):
+    broken = FIXED.replace("len(prices)", "0")
+
+    result = check_fix(shop, diff_to(shop, broken), hidden_test)
+
+    assert (result["hidden_passed"], result["suite_passed"]) == (True, False)
+
+
+def test_a_hidden_test_must_fail_with_the_bug(shop, tmp_path, hidden_test, scenario):
+    patch = tmp_path / "shop.patch"
+    (shop / CODE).write_text(FIXED, newline="\n")
+    git(shop, "commit", "-qam", "healthy")
+    patch.write_text(diff_to(shop, BROKEN), newline="\n")
+    fields = {**vars(scenario), "patch": patch, "hidden_test": hidden_test}
+
+    assert check_hidden_test(Scenario(**fields), shop, "HEAD")
+
+    hidden_test.write_text("def test_nothing():\n    pass\n")
+    assert not check_hidden_test(Scenario(**fields), shop, "HEAD")
+
+
+def test_checks_need_a_test_database(monkeypatch):
+    with pytest.raises(ValueError, match="not configured"):
+        lab_test_database()
+    monkeypatch.setattr(
+        get_settings(), "lab_test_database_url", SecretStr("postgresql://h/shop")
+    )
+    with pytest.raises(ValueError, match="must name a test database"):
+        lab_test_database()
+
+
+def test_remediate_runs_the_coding_agent_and_checks_its_fix(
+    repository, sessions, script_llm, hidden_test, scenario
+):
+    script_llm(READ, ai(calls=[WRITE_FIX, WRITE_TEST, RUN]))
+    run = {
+        "status": "completed",
+        "investigation_id": str(add_investigation(sessions)),
+    }
+    scenario = Scenario(**{**vars(scenario), "hidden_test": hidden_test})
+
+    fix = asyncio.run(evals_run.remediate(run, scenario, repository, sessions))
+
+    assert (fix["status"], fix["error"]) == ("awaiting_review", None)
+    assert (fix["hidden_passed"], fix["suite_passed"]) == (True, True)
+    assert fix["attempts"] == 1
+    assert fix["input_tokens"] > 0
+    assert fix["llm_calls"] == 2
+    assert "+    return sum(prices)" in fix["diff"]
+
+
+def test_remediate_respects_the_confidence_gate(sessions, scenario, tmp_path):
+    run = {"status": "needs_review"}
+
+    assert asyncio.run(evals_run.remediate(run, scenario, tmp_path, sessions)) is None
+
+
+def test_fix_success_counts_every_run():
+    usage = {"input_tokens": 90, "output_tokens": 10, "cost_usd": 0, "latency_ms": 50}
+
+    def fix(status, hidden, suite, attempts):
+        return {
+            "remediation": {
+                **usage,
+                "status": status,
+                "hidden_passed": hidden,
+                "suite_passed": suite,
+                "attempts": attempts,
+            }
+        }
+
+    card = remediation_scorecard(
+        [
+            fix("awaiting_review", True, True, 1),
+            fix("awaiting_review", False, True, 2),
+            fix("failed", True, True, 3),
+            {"remediation": None},
+        ]
+    )
+
+    assert card["started"] == {"correct": 3, "total": 4}
+    assert card["proposed"] == {"correct": 2, "total": 4}
+    assert card["hidden_test"] == {"correct": 1, "total": 4}
+    assert card["existing_suite"] == {"correct": 2, "total": 4}
+    assert card["given_up_but_right"] == 1
+    assert card["attempts_mean"] == 2
+    assert card["tokens_mean"] == 100
+    assert remediation_scorecard([{"remediation": None}])["started"]["correct"] == 0
 
 
 # Naive baseline

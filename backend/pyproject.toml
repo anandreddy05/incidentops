@@ -40,6 +40,8 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
+# evals/ holds hidden tests for the lab, which do not run here.
+testpaths = ["tests"]
 # `evals` is run from this directory, not installed.
 pythonpath = ["."]
 # tests/fixtures holds sample repositories that are parsed, never run.

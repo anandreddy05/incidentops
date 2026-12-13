@@ -2,7 +2,8 @@
 
 ``scenarios/<name>/`` holds ``events.json`` (telemetry recorded from the lab
 while it failed), ``metrics.json`` (the fixture behind the faked Prometheus),
-``expected.json`` (the right answer) and, for code bugs, ``bug.patch``.
+``expected.json`` (the right answer) and, for code bugs, ``bug.patch`` and
+``hidden_test.py``, which checks a fix and is never shown to an agent.
 """
 
 import json
@@ -33,8 +34,8 @@ SNAPSHOTS = ("before_incident", "during_incident", "now")
 
 @dataclass(frozen=True)
 class Scenario:
-    """One scenario. ``file``, ``function`` and ``patch`` are only set for code
-    bugs; ``function`` is the qualified name of the function to change.
+    """One scenario. ``file``, ``function``, ``patch`` and ``hidden_test`` are only
+    set for code bugs; ``function`` is the qualified name of the function to change.
     """
 
     name: str
@@ -44,6 +45,7 @@ class Scenario:
     events: list[dict[str, Any]]
     metrics: dict[str, dict[str, Any]]
     patch: Path | None
+    hidden_test: Path | None = None
 
 
 def load_scenario(directory: Path) -> Scenario:
@@ -52,6 +54,7 @@ def load_scenario(directory: Path) -> Scenario:
 
     expected = read("expected.json")
     patch = directory / "bug.patch"
+    hidden_test = directory / "hidden_test.py"
     return Scenario(
         name=directory.name,
         category=expected["category"],
@@ -60,6 +63,7 @@ def load_scenario(directory: Path) -> Scenario:
         events=read("events.json"),
         metrics=read("metrics.json"),
         patch=patch if patch.is_file() else None,
+        hidden_test=hidden_test if hidden_test.is_file() else None,
     )
 
 
@@ -107,7 +111,9 @@ def _remove(directory: Path) -> None:
 def patched_clone(
     lab: Path, patch: Path | None, commit: str = LAB_COMMIT
 ) -> Iterator[Path]:
-    """A temporary clone of the lab at ``commit`` with the bug applied.
+    """A temporary clone of the lab at ``commit`` with the bug committed on top:
+    the coding agent works on the last commit. The directory around the clone is
+    temporary too and may be used for more files of the run.
 
     The lab checkout is only read. The clone shares no files with it
     (``--no-hardlinks``), and its name does not tell the agent the scenario.
@@ -127,7 +133,13 @@ def patched_clone(
         )
         _git("-C", clone, "checkout", "--detach", commit)
         if patch:
-            _git("-C", clone, "apply", patch)
+            _git("-C", clone, "apply", "--index", patch)
+            _git(
+                *("-C", clone, "-c", "user.name=Lab"),
+                *("-c", "user.email=lab@example.invalid"),
+                # The message must not tell that this is a planted bug.
+                *("commit", "--quiet", "--no-verify", "-m", "chore: update services"),
+            )
         yield clone
     finally:
         _remove(parent)

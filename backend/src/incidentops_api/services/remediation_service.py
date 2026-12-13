@@ -14,12 +14,14 @@ import asyncio
 import logging
 import time
 import uuid
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from fastapi.concurrency import run_in_threadpool
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.types import Command
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
@@ -268,6 +270,7 @@ async def _remediate(
     remediation_id: uuid.UUID,
     session_factory: sessionmaker[Session],
     comment: str | None,
+    checkpointer: BaseCheckpointSaver | None,
     values: dict[str, Any],
 ) -> None:
     """Run the agent, or resume it with a reviewer's comment. Fills ``values``
@@ -308,8 +311,10 @@ async def _remediate(
         "recursion_limit": 100,
     }
     try:
-        async with open_checkpointer() as checkpointer:
-            agent = build_coding_graph(context, checkpointer)
+        async with (
+            open_checkpointer() if checkpointer is None else nullcontext(checkpointer)
+        ) as saver:
+            agent = build_coding_graph(context, saver)
             if comment is None:
                 start = {"messages": [initial_message(task)]}
             elif (await agent.aget_state(config)).interrupts:
@@ -335,9 +340,12 @@ async def run_remediation(
     remediation_id: uuid.UUID,
     session_factory: sessionmaker[Session],
     comment: str | None = None,
+    checkpointer: BaseCheckpointSaver | None = None,
 ) -> None:
     """Background task for a new (``running``) remediation, or with ``comment``
-    for one that a human rejected (``revising``).
+    for one that a human rejected (``revising``). The agent's state is saved in
+    PostgreSQL; the evals pass a ``checkpointer`` of their own, which they also
+    clean up.
 
     Never raises: any failure, including a run longer than
     ``RUN_TIMEOUT_SECONDS``, is stored as ``failed`` with the exception type
@@ -347,7 +355,9 @@ async def run_remediation(
     values: dict[str, Any] = {}
     try:
         async with asyncio.timeout(RUN_TIMEOUT_SECONDS):
-            await _remediate(remediation_id, session_factory, comment, values)
+            await _remediate(
+                remediation_id, session_factory, comment, checkpointer, values
+            )
     except Exception as exc:
         logger.exception("Remediation %s failed", remediation_id)
         # PostgreSQL text cannot store NUL characters.
@@ -359,7 +369,7 @@ async def run_remediation(
         await run_in_threadpool(_finish, session_factory, remediation_id, **values)
     except Exception:
         logger.exception("Could not store the outcome of %s", remediation_id)
-    if values["status"] == "failed":
+    if values["status"] == "failed" and checkpointer is None:
         await forget_agent(remediation_id)
 
 

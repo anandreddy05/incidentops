@@ -216,7 +216,7 @@ def has_uncommitted_changes(source: Path, file: str) -> bool:
 
 
 @dataclass(frozen=True)
-class _TestRun:
+class PytestRun:
     """One pytest run. ``exit_code`` is ``None`` after a timeout."""
 
     exit_code: int | None
@@ -547,7 +547,7 @@ class Workspace:
         }
         with _TEST_LOCK:
             started = time.perf_counter()
-            suite = self._pytest()
+            suite = self.run_pytest()
             problem = self._suite_problem(suite, new_tests)
             output = suite.output
             fails_without_fix = None
@@ -573,7 +573,7 @@ class Workspace:
             duration_ms=duration_ms,
         )
 
-    def _pytest(self, files: Sequence[str] = ()) -> _TestRun:
+    def run_pytest(self, files: Sequence[str] = ()) -> PytestRun:
         """Run the whole suite, or only the given repository-relative files."""
         with tempfile.TemporaryDirectory() as reports:
             report = Path(reports) / "junit.xml"
@@ -591,9 +591,9 @@ class Workspace:
             )
             # PostgreSQL text cannot store NUL characters.
             output = output.replace("\r\n", "\n").replace("\x00", "").strip()
-            return _TestRun(exit_code, output, _read_report(report))
+            return PytestRun(exit_code, output, _read_report(report))
 
-    def _pytest_without(self, fix: dict[str, bytes], tests: list[str]) -> _TestRun:
+    def _pytest_without(self, fix: dict[str, bytes], tests: list[str]) -> PytestRun:
         """Run the new tests on the base commit's code, then put ``fix`` back."""
         try:
             for name in fix.keys() - self._base_files:
@@ -604,12 +604,12 @@ class Workspace:
                     *("restore", f"--source={self.base_commit}", "--worktree"),
                     *("--", *known),
                 )
-            return self._pytest(tests)
+            return self.run_pytest(tests)
         finally:
             for name, content in fix.items():
                 (self.root / name).write_bytes(content)
 
-    def _suite_problem(self, suite: _TestRun, new_tests: list[str]) -> str | None:
+    def _suite_problem(self, suite: PytestRun, new_tests: list[str]) -> str | None:
         if suite.exit_code is None:
             return f"The tests did not finish within {self.test_timeout:g} seconds"
         if suite.exit_code != 0:
@@ -622,7 +622,7 @@ class Workspace:
         return None
 
     def _regression_problem(
-        self, suite: _TestRun, without: _TestRun, new_tests: list[str]
+        self, suite: PytestRun, without: PytestRun, new_tests: list[str]
     ) -> str | None:
         if without.exit_code is None:
             return (
