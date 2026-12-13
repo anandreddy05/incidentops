@@ -389,6 +389,8 @@ async def evaluate(
     scenarios: list[Scenario], agent: str, repeat: int, lab: Path
 ) -> dict[str, Any]:
     """Run the scenarios one after the other; returns the results file's content.
+    The file is written after every scenario, so a run that is cut off keeps what
+    it paid for; ``scenarios`` in it tells which ones are done.
 
     Raises:
         RuntimeError: Neo4j is unavailable.
@@ -398,9 +400,33 @@ async def evaluate(
     sessions = open_database()
     if not await neo4j_connection.try_connect():
         raise RuntimeError("Neo4j is unavailable")
-    print(HEADER)
     summaries: dict[str, Any] = {}
     runs: list[dict[str, Any]] = []
+    commit = _head_commit()
+
+    def result() -> dict[str, Any]:
+        return {
+            "agent": agent,
+            "started_at": started_at.isoformat(timespec="seconds"),
+            "model": f"{settings.llm_provider}/{settings.llm_model}",
+            "token_budget": settings.investigation_token_budget,
+            "remediation_token_budget": settings.remediation_token_budget,
+            "incidentops_commit": commit,
+            "lab_commit": LAB_COMMIT,
+            "scenarios": f"{len(summaries)}/{len(scenarios)}",
+            "repeat": repeat,
+            "scorecard": {
+                **scorecard(runs),
+                **(
+                    {"remediation": remediation_scorecard(runs)} if agent == FIX else {}
+                ),
+            },
+            "runs": runs,
+            # What ingestion spent on new summaries; not part of the scorecard.
+            "ingestion_summaries": summaries,
+        }
+
+    print(HEADER, flush=True)
     try:
         for scenario in scenarios:
             summaries[scenario.name], scored = await run_scenario(
@@ -409,25 +435,22 @@ async def evaluate(
             runs += scored
             for run in scored:
                 print(format_run(run), flush=True)
+            save(result())
     finally:
         await neo4j_connection.close()
-    return {
-        "agent": agent,
-        "started_at": started_at.isoformat(timespec="seconds"),
-        "model": f"{settings.llm_provider}/{settings.llm_model}",
-        "token_budget": settings.investigation_token_budget,
-        "remediation_token_budget": settings.remediation_token_budget,
-        "incidentops_commit": _head_commit(),
-        "lab_commit": LAB_COMMIT,
-        "repeat": repeat,
-        "scorecard": {
-            **scorecard(runs),
-            **({"remediation": remediation_scorecard(runs)} if agent == FIX else {}),
-        },
-        "runs": runs,
-        # What ingestion spent on new summaries; not part of the scorecard.
-        "ingestion_summaries": summaries,
-    }
+    return result()
+
+
+def results_path(result: dict[str, Any]) -> Path:
+    started = datetime.fromisoformat(result["started_at"])
+    return RESULTS_DIR / f"{started:%Y%m%dT%H%M%SZ}-{result['agent']}.json"
+
+
+def save(result: dict[str, Any]) -> None:
+    RESULTS_DIR.mkdir(exist_ok=True)
+    results_path(result).write_text(
+        json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
 
 
 def main() -> int:
@@ -470,13 +493,7 @@ def main() -> int:
     agent = FIX if args.fix else args.baseline or GRAPH
     result = asyncio.run(evaluate(scenarios, agent, args.repeat, lab))
 
-    RESULTS_DIR.mkdir(exist_ok=True)
-    started = datetime.fromisoformat(result["started_at"])
-    path = RESULTS_DIR / f"{started:%Y%m%dT%H%M%SZ}-{agent}.json"
-    path.write_text(
-        json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-    )
-    print(f"\n{format_scorecard(result['scorecard'])}\n\nSaved {path}")
+    print(f"\n{format_scorecard(result['scorecard'])}\n\nSaved {results_path(result)}")
     return 0
 
 

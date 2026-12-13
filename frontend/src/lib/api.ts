@@ -122,6 +122,8 @@ export type Remediation = {
     output: string;
   } | null;
   attempts: number;
+  // Revisions a reviewer asked for.
+  review_rounds: number;
   pr_url: string | null;
   error: string | null;
   tokens_total: number | null;

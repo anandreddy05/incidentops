@@ -10,6 +10,7 @@ import {
 } from "@/lib/api";
 import { formatCount, formatDuration, formatNumber } from "@/lib/format";
 import { useApi } from "@/lib/use-api";
+import { Review } from "./review";
 import { StepTimeline } from "./step-timeline";
 import { Button, Card, ErrorNote, Fact, Muted, StatusBadge, TextBlock } from "./ui";
 
@@ -115,6 +116,9 @@ export function RemediationCard({ investigation }: { investigation: Investigatio
                 <StatusBadge status={newest.status} />
               </Fact>
               <Fact label="Test runs">{newest.attempts}</Fact>
+              {newest.review_rounds > 0 && (
+                <Fact label="Revisions">{newest.review_rounds}</Fact>
+              )}
               {newest.tokens_total !== null && (
                 <Fact label="Tokens">{formatNumber(newest.tokens_total)}</Fact>
               )}
@@ -138,10 +142,22 @@ export function RemediationCard({ investigation }: { investigation: Investigatio
               )}
             </dl>
           )}
-          {working && (
+          {newest?.status === "running" && (
             <Muted>
               The coding agent is working in its own clone of the repository.
             </Muted>
+          )}
+          {newest?.status === "revising" && (
+            <p>
+              The coding agent is revising its change. Until it is done, you see the one
+              that was rejected.
+            </p>
+          )}
+          {newest?.status === "approved" && (
+            <p>Approved. The branch is being pushed and the pull request opened.</p>
+          )}
+          {newest?.status === "rejected" && (
+            <p>This fix was dropped. Nothing was published.</p>
           )}
           {newest?.status === "awaiting_review" && (
             <p>
@@ -158,6 +174,14 @@ export function RemediationCard({ investigation }: { investigation: Investigatio
           )}
           {newest?.error && <ErrorNote>{newest.error}</ErrorNote>}
           {newest && <Result remediation={newest} />}
+          {newest?.status === "awaiting_review" && (
+            // A revised fix gets an empty form.
+            <Review
+              key={`${newest.id}-${newest.review_rounds}`}
+              remediation={newest}
+              onDecided={remediations.reload}
+            />
+          )}
           {remediations.data && (!newest || ["failed", "rejected"].includes(newest.status)) && (
             <>
               {!newest && (

@@ -8,15 +8,29 @@ The dashboard in `frontend/` (plan Step 11, ✅ 2026-12-12). Next.js 16 (App Rou
 |---|---|---|
 | `/` | Incidents with a status filter, 20 per page; marks those that need a decision | `GET /incidents` every 5 s |
 | `/incidents/[id]` | Status (editable), the decision ("Do you know this error?": **Let the agents handle it** or **I know it, I’ll fix it**), events with exception and stack trace, investigations | `GET /incidents/{id}`, `/events`, `/investigations` every 5 s |
-| `/investigations/[id]` | Status, classification (code defect or operational incident) and what happens next, confidence, usage, root cause, function to change, evidence with code, suggested actions, step timeline; for code defects the newest fix: status (review and publishing included), tests, diff, pull request link, steps, start or retry; approve and reject follow in Step 16 | `GET /investigations/{id}` and `/steps` every 2 s while it runs, then `/snippets`; `/remediations` every 5 s, every 2 s while one runs |
+| `/investigations/[id]` | Status, classification (code defect or operational incident) and what happens next, confidence, usage, root cause, function to change, evidence with code, suggested actions, step timeline; for code defects the newest fix: status (review and publishing included), tests, diff, pull request link, steps, start or retry, and the [review](#review) | `GET /investigations/{id}` and `/steps` every 2 s while it runs, then `/snippets`; `/remediations` every 5 s, every 2 s while one runs. Writes: `POST /remediations/{id}/approve` and `/reject` |
 | `/metrics` | Outcomes, categories, tokens, cost, latency | `GET /metrics/summary` every 10 s |
+
+## Review
+
+⚠️ Plan Step 16, not yet checked in a browser. `components/review.tsx`. Under the diff of a fix that is `awaiting_review`, a person can:
+
+| Button | Sends | Then |
+|---|---|---|
+| **Approve and open a pull request** | `approve` | `approved`, then `pr_opened` with the link; if publishing fails, the error and the form again |
+| **Reject and have it revised** (needs a comment) | `reject` with the comment | `revising`; the page says that the diff shown is the rejected one. Not offered after two revisions |
+| **Drop this fix** | `reject` without a comment | `rejected`; the agent can be started again |
+
+- The form is below the test results and the diff, so that the change comes before the decision.
+- Before it sends a decision, the page reads the fix again and refuses if the diff is not the one on the screen. The rules themselves (status, number of revisions, approval record) are the backend's.
+- The name is optional and free text: there is no login.
 
 ## Structure
 
 ```text
 frontend/src/
 ├── app/          # routes: server components that only pass the ID on; layout, styles
-├── components/   # client components: one *-view per page, report, step timeline, ...
+├── components/   # client components: one *-view per page, report, review, step timeline, ...
 └── lib/          # api.ts (types and requests), use-api.ts (reading and polling), format.ts
 ```
 
