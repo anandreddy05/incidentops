@@ -36,7 +36,7 @@ The README's broader vision stays the long-term direction. Everything below is p
 | Repository registration and revision model (commit SHA identity) | MVP analyzes one repository at HEAD | CI-1 |
 | Incremental ingestion by Git diff | Lab repo is small; summary cache makes full re-ingest cheap | — |
 | Change-impact analysis API | Not needed for the demo flow | CI-8 |
-| Separate embeddings / vector store | Neo4j full-text index first; Neo4j vector index only if evals show search misses | — |
+| Separate vector store | Neo4j full-text index first. Embeddings are compared in [plan.md](../../plan.md) Step 21; a Neo4j vector index is added only if they win | — |
 | MCP server | Not part of the core flow | — |
 | Authentication and authorization | Local demo | NFR-9 (partly) |
 | CD and deployment | Human merges the PR; deployment is outside scope | — |

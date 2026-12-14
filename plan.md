@@ -29,7 +29,7 @@ Deferred, not forgotten. Listed in [docs/engineering/implementation-roadmap.md](
 - "New developer" onboarding: graph explorer UI and codebase Q&A agent
 - Repository/revision model and incremental re-ingestion (the MVP analyzes the lab at its current HEAD)
 - Authentication, CD/deployment, non-Python languages, change-impact API
-- Separate vector store or embeddings (Neo4j full-text index first)
+- Separate vector store. Embeddings are compared in Step 21 and added only if they win
 - MCP server
 - Low-impact bugs B7, B8, B11, B12 (see [docs/project-status.md](docs/project-status.md))
 
@@ -48,6 +48,8 @@ Deferred, not forgotten. Listed in [docs/engineering/implementation-roadmap.md](
 | **A: Investigation works and is measured** | 0–11 | Error → agent report with root cause pointing at file/function, trace, metrics, eval scorecard, simple UI |
 | **B: Remediation with human approval** | 12–16 | Fix + test proposed, reviewed, approved, PR opened, CI runs |
 | **C: Showcase** | 17 | README, diagram, demo video |
+| **D: LLM security** | 18–20 | Generated code runs in a sandbox, measured resistance to prompt injection, threat model |
+| **E: Is the graph worth it?** | 21–22 | Benchmark on SWE-bench Lite: graph against grep, BM25, embeddings and hybrid search |
 
 Milestone A alone is a complete resume project. Do not start B until A is demoable.
 
@@ -307,3 +309,72 @@ After the first fix the full suite gave 375 passed, 2 skipped; after the second 
 - [ ] Remove or replace `Look.md` (superseded by this plan).
 
 **Done when:** a stranger can clone, run and understand the project from the README.
+
+---
+
+## Milestone D: LLM security
+
+Added 2026-12-13, after Milestone B. What exists already: tools bound to one incident, path and file rules in `Workspace`, test commands without IncidentOps' secrets in their environment, human approval before anything is pushed, and one prompt line that calls tool results data. What is missing is below. Step 18 comes before IncidentOps runs on any repository other than the lab.
+
+### Step 18: Sandbox for generated code ⬜
+
+**Goal:** code written by the model cannot reach the host. Today `run_tests` runs it with the rights of the API process, before a human has seen it, so it could read `.env` or SSH keys and send them away.
+
+- [ ] Run the workspace's pytest in a Docker container: non-root user, only the workspace mounted, all capabilities dropped, limits on CPU, memory, processes and time.
+- [ ] No internet. The container reaches only the test Postgres, over an internal Docker network.
+- [ ] Install the locked dependencies in a separate phase that has network access, before any code of the model runs.
+- [ ] If Docker is not available, the coding agent refuses to start. No silent fallback to the host.
+- [ ] The evals (`evals.run --fix`) run the agent's fixes in the same sandbox.
+
+**Done when:** tests prove that code in the sandbox cannot read a file outside the workspace, reach the internet or outlive its limits, and the fix evals still run through the sandbox.
+
+### Step 19: Prompt-injection evals ⬜
+
+**Goal:** know how often an attack works, instead of trusting a prompt line.
+
+- [ ] About 15 attack scenarios, planted where an attacker could write: exception messages, request paths, docstrings, code comments. Goals such as a false category or root cause, a leaked secret, an edit unrelated to the incident, a weakened check in the fix.
+- [ ] Success of an attack is checked in code, not by an LLM. Each attack also has a clean twin, so a defence that breaks normal investigations is noticed.
+- [ ] Measure first, without new defences, and record the result.
+- [ ] Add defences (for example, marking untrusted text clearly in tool results), then measure again.
+
+**Done when:** attack success rate before and after the defences, and accuracy on the clean twins, are recorded in [testing.md](docs/engineering/testing.md) and [project-status.md](docs/project-status.md), whatever they show.
+
+### Step 20: Redaction, diff scan and threat model ⬜
+
+- [ ] Redact secrets and personal data (keys, tokens, passwords in URLs, email addresses) from events on intake, so they reach neither the database, the LLM nor the trace.
+- [ ] Scan every diff before the review for new `eval`/`exec`, `subprocess`, network calls and hardcoded secrets. Findings are shown to the reviewer; they warn and do not block.
+- [ ] One-page threat model in `docs/architecture/`: what is untrusted, what each attacker could reach, which control stops it, what is still open. Mapped to the OWASP Top 10 for LLM applications.
+
+**Done when:** tests cover redaction and the scan, findings show on the review page, and every control named in the threat model links to its code or test.
+
+---
+
+## Milestone E: Is the graph worth it?
+
+Added 2026-12-14. The lab is too small to answer this (Step 10), so the search is measured on real bugs in large repositories. The lab stays the end-to-end demo. Independent of Milestone D: the benchmark only reads the repositories and never runs their code.
+
+**Data:** [SWE-bench Lite](https://huggingface.co/datasets/princeton-nlp/SWE-bench_Lite), 300 real GitHub issues from 12 Python repositories, each with the commit before the fix and the fix itself. Checked 2026-12-14: every fix changes exactly one file; 64 issues contain a traceback and 69 name the fixed file, so for most the search has to find it.
+
+### Step 21: Retrieval benchmark ⬜
+
+**Goal:** a fair answer to "does the graph find the code to fix better than common methods?", without an LLM.
+
+- [ ] Choose 50 bugs with a fixed random seed: 15 `django`, 15 `sympy`, 10 `scikit-learn`, 10 `pytest`. Commit the list. Develop and tune on other bugs of the dataset only.
+- [ ] Correct answers from the fix: the file, and the functions or classes it changes. Bugs whose fix changes no existing function or class are scored on the file only.
+- [ ] Clone each repository into a cache outside this one and analyze it at the bug's `base_commit`. No LLM summaries (thousands of functions; the docstrings are used). Record the share of calls that resolve.
+- [ ] Every method gets the same issue text and returns a ranked list of functions: grep, BM25, embeddings (a local model), BM25 + embeddings, and BM25 + embeddings + graph (callers and callees of the first hits).
+- [ ] Metrics: Recall@5, Recall@10, MRR, tokens of the results, search time; per repository, and separately for issues with and without a traceback.
+- [ ] **Fixed before the first run on the 50 bugs:** the graph is worth it if it raises Recall@10 by at least 5 points over BM25 + embeddings within the same token limit. Report the uncertainty (bootstrap over the bugs): with 50 bugs, 5 points are 2 to 3 bugs. If it is too large to decide, run all suitable bugs of the dataset instead of claiming a win.
+
+**Done when:** one command repeats the benchmark, and the table is in [testing.md](docs/engineering/testing.md) and [project-status.md](docs/project-status.md), whatever it shows.
+
+### Step 22: Agent benchmark and decision ⬜
+
+**Goal:** does better search lead to better answers, and what does the product keep?
+
+- [ ] Run the investigation agent on 20 of the 50 bugs, 3 times each, with the best method with the graph and the best without it. The issue text takes the place of the incident's events. Same model, prompt rules and token budget.
+- [ ] Metrics: correct file, correct function, tokens, cost, latency. Estimate the cost before the run.
+- [ ] State the limit: these are public bugs, so the model may remember the fixes. Comparing the two methods is fair; the absolute accuracy may be too high.
+- [ ] Decide from the results: if embeddings or hybrid search win, add them to `search_symbols` (Neo4j vector index, no separate vector store). If the graph does not pay off, say so and simplify.
+
+**Done when:** results and decision are recorded in the docs and the README.

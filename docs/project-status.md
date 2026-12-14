@@ -77,7 +77,7 @@ Nothing at the moment.
 
 ## Missing
 
-**In the MVP plan:** README, demo video and the final docs pass (Step 17).
+**In the MVP plan:** README, demo video and the final docs pass (Step 17); LLM security (Milestone D, added 2026-12-13): sandbox for generated code (Step 18), prompt-injection evals (Step 19), redaction, diff scan and threat model (Step 20); benchmark of the graph against common search methods on SWE-bench Lite (Milestone E, added 2026-12-14, Steps 21 and 22).
 
 **Deferred:** repository and revision model, public code-intelligence APIs, onboarding UI and Q&A, change impact, authentication, deployment, non-Python parsing. Full details: [capabilities.md](product/capabilities.md).
 

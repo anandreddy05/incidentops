@@ -172,7 +172,7 @@ flowchart LR
 - `REMEDIATION_TEST_TIMEOUT_SECONDS` (300) per test run, after which the whole process tree is killed; `REMEDIATION_TOKEN_BUDGET` (250,000, checked like the investigation budget); 30 LLM calls; one hour in all.
 - The test database must have `test` in its name, because the lab's suite deletes its data. Test runs of all remediations take turns on it.
 
-**No sandbox.** `run_tests` executes code the model wrote, with the rights of the API process: it can reach the network and read or change files outside the workspace. The commands get a minimal environment without IncidentOps' keys and database URL, but a test could still read them from `.env`. Acceptable for a local demo on an own repository; run the tests in a container before using this on anything else.
+**No sandbox.** `run_tests` executes code the model wrote, with the rights of the API process: it can reach the network and read or change files outside the workspace. The commands get a minimal environment without IncidentOps' keys and database URL, but a test could still read them from `.env`. Acceptable for a local demo on an own repository; run the tests in a container before using this on anything else (planned: [plan.md](../../plan.md) Step 18).
 
 **Result.** `remediations` stores the diff against `base_commit`, the last test results, the number of test runs and the usage. A failed run keeps the diff and results it got to. The backend runs the tests itself if the model stops without a passing run, so the status never rests on the model's word.
 
