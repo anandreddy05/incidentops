@@ -38,7 +38,7 @@ Deferred, not forgotten. Listed in [docs/engineering/implementation-roadmap.md](
 1. Read the architecture doc for the subsystem first (map in [CLAUDE.md](CLAUDE.md)).
 2. Tests for new behaviour. `uv run pytest` and `uv run ruff check src tests` stay green.
 3. Update the matching docs, [docs/project-status.md](docs/project-status.md) and [docs/product/capabilities.md](docs/product/capabilities.md) in the same change. Never mark ✅ without a test or a recorded verification.
-4. Commit at the end of each step (Conventional Commits).
+4. Commit at the end of each step, with a plain message ([conventions](docs/engineering/coding-conventions.md)).
 5. Changes to `incidentops-lab` are made by the owner or with the owner's explicit approval. IncidentOps code never writes to it except through the approved PR flow in Step 13.
 
 ## Milestones

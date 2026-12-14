@@ -8,7 +8,7 @@ Conventions observed in the existing code. Follow them unless a documented decis
 - Format and lint with Ruff (see [testing.md](testing.md)). Lint is not currently clean, so don't add new violations.
 - Secrets use `pydantic.SecretStr` in `Settings`. Never log them or write them into docs.
 - Logging: `logging.getLogger(__name__)`. Output is JSON via `core/logging.py`.
-- Commits follow Conventional Commits (`feat:`, `test:`, `chore:`), as seen in Git history.
+- Commit messages are plain, imperative sentences that start with a capital letter, such as "Add the coding agent". No `feat:` or `docs(graph):` prefixes and no plan step numbers; older commits still have them. Explain the reason in the body if the subject is not enough.
 
 ## Layering
 
